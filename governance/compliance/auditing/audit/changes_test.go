@@ -176,3 +176,222 @@ func TestConduct_JudgesOnlyWhatChangedSinceTheLastCommit(t *testing.T) {
 		}
 	})
 }
+
+func TestConduct_FollowsRenamesWhenJudgingNewViolations(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not installed")
+	}
+	root := project(t, map[string]string{
+		"go.mod":           goMod,
+		"cart/cart.go":     cartSource,
+		"cart/labels.go":   "package cart\n\nfunc label(n int) string {\n\tif n > 0 {\n\t\treturn \"paid\"\n\t} else {\n\t\treturn \"free\"\n\t}\n}\n",
+		"orders/README.md": "orders",
+	})
+	git(t, root, "init", "-q")
+	git(t, root, "add", "-A")
+	git(t, root, "commit", "-q", "-m", "start")
+	git(t, root, "config", "diff.renames", "false")
+
+	judge := func(target string) []verdict.Violation {
+		t.Helper()
+		judgment, err := audit.Conduct(audit.Scope{
+			TargetPath: filepath.Join(root, target),
+			Diff:       audit.Diff{NewOnly: true, Since: "HEAD~1"},
+		})
+		if err != nil {
+			t.Fatalf("unexpected audit error: %v", err)
+		}
+		return judgment.Violations()
+	}
+	git(t, root, "mv", "cart/cart.go", "cart/basket.go")
+	git(t, root, "commit", "-qm", "rename the file")
+	if got := judge(""); len(got) != 0 {
+		t.Errorf("file renamed: got %v, want nothing new", got)
+	}
+
+	git(t, root, "mv", "cart", "shop")
+	git(t, root, "commit", "-qm", "rename the directory")
+	for _, target := range []string{"", "shop"} {
+		if got := judge(target); len(got) != 0 {
+			t.Errorf("directory renamed, target %q: got %v, want nothing new", target, got)
+		}
+	}
+
+	git(t, root, "mv", "shop/basket.go", "orders/shopping cart.go")
+	git(t, root, "commit", "-qm", "move the file")
+	if got := judge(""); len(got) != 0 {
+		t.Errorf("file moved: got %v, want nothing new", got)
+	}
+
+	write(t, root, "orders/shopping cart.go", cartSource+"\nfunc (c *Cart) Clear() { clear(c.Items) }\n")
+	if got := judge(""); len(got) != 1 || !strings.Contains(got[0].Guidance, "Clear") {
+		t.Errorf("file moved and edited: got %v, want only the new violation in Clear", got)
+	}
+}
+
+// newSince audits a target of a repository and reports only the Violations brought since a commit.
+func newSince(t *testing.T, root, target, since string) []verdict.Violation {
+	t.Helper()
+	judgment, err := audit.Conduct(audit.Scope{
+		TargetPath: filepath.Join(root, target),
+		Diff:       audit.Diff{NewOnly: true, Since: since},
+	})
+	if err != nil {
+		t.Fatalf("unexpected audit error: %v", err)
+	}
+	return judgment.Violations()
+}
+
+// committed starts a repository with the files of a project in one commit. Git is told not to
+// detect renames by default, so the audit must ask for them itself.
+func committed(t *testing.T, files map[string]string) string {
+	t.Helper()
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not installed")
+	}
+	root := project(t, files)
+	git(t, root, "init", "-q")
+	git(t, root, "add", "-A")
+	git(t, root, "commit", "-q", "-m", "start")
+	git(t, root, "config", "diff.renames", "false")
+	return root
+}
+
+// committedCart starts a repository with the cart package in one commit.
+func committedCart(t *testing.T) string {
+	t.Helper()
+	return committed(t, map[string]string{"go.mod": goMod, "cart/cart.go": cartSource, "README.md": "shop"})
+}
+
+// cleared is the cart with one more Violation, in a Clear method.
+const cleared = cartSource + "\nfunc (c *Cart) Clear() { clear(c.Items) }\n"
+
+// labels holds an old Violation, an else, in a package named cart.
+const labels = "package cart\n\nfunc label(n int) string {\n\tif n > 0 {\n\t\treturn \"paid\"\n\t} else {\n\t\treturn \"free\"\n\t}\n}\n"
+
+// onlyClear reports whether the Violations are the one a Clear method brings to the cart.
+func onlyClear(found []verdict.Violation) bool {
+	return len(found) == 1 && strings.Contains(found[0].Guidance, "Clear")
+}
+
+// mkdir creates a directory of a repository, with its parents.
+func mkdir(t *testing.T, root, name string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Join(root, filepath.FromSlash(name)), 0o755); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestConduct_FollowsASingleFileTargetThatWasRenamed(t *testing.T) {
+	root := committedCart(t)
+	git(t, root, "mv", "cart/cart.go", "cart/basket.go")
+	git(t, root, "commit", "-qm", "rename the file")
+
+	if got := newSince(t, root, "cart/basket.go", "HEAD~1"); len(got) != 0 {
+		t.Errorf("renamed file as the target: got %v, want nothing new", got)
+	}
+	write(t, root, "cart/basket.go", cleared)
+	if got := newSince(t, root, "cart/basket.go", "HEAD~1"); !onlyClear(got) {
+		t.Errorf("renamed file as the target, edited: got %v, want only the new violation in Clear", got)
+	}
+}
+
+func TestConduct_FollowsAFileMovedIntoADirectoryTargetFromASibling(t *testing.T) {
+	root := committed(t, map[string]string{"go.mod": goMod, "cart/cart.go": cartSource, "shop/labels.go": labels})
+	git(t, root, "mv", "cart/cart.go", "shop/cart.go")
+	git(t, root, "commit", "-qm", "move the file")
+
+	if got := newSince(t, root, "shop", "HEAD~1"); len(got) != 0 {
+		t.Errorf("file moved in from a sibling: got %v, want nothing new", got)
+	}
+	write(t, root, "shop/cart.go", cleared)
+	if got := newSince(t, root, "shop", "HEAD~1"); !onlyClear(got) {
+		t.Errorf("file moved in from a sibling, edited: got %v, want only the new violation in Clear", got)
+	}
+}
+
+func TestConduct_KeepsTheBaselineOfATargetInASkippedDirectory(t *testing.T) {
+	root := committed(t, map[string]string{"go.mod": goMod, "cart/cart.go": cartSource, "_tools/gen/labels.go": labels})
+	git(t, root, "mv", "cart/cart.go", "_tools/gen/cart.go")
+	git(t, root, "commit", "-qm", "move the file")
+
+	// An audit of the repository skips _tools: the target keeps the old else of its own file
+	// only when it is audited itself.
+	if got := newSince(t, root, "_tools/gen", "HEAD~1"); len(got) != 0 {
+		t.Errorf("file moved into a skipped directory: got %v, want nothing new", got)
+	}
+	write(t, root, "_tools/gen/cart.go", cleared)
+	if got := newSince(t, root, "_tools/gen", "HEAD~1"); !onlyClear(got) {
+		t.Errorf("file moved into a skipped directory, edited: got %v, want only the new violation in Clear", got)
+	}
+}
+
+func TestConduct_FollowsAFileRenamedTwiceSinceAnOlderCommit(t *testing.T) {
+	root := committedCart(t)
+	git(t, root, "mv", "cart/cart.go", "cart/basket.go")
+	git(t, root, "commit", "-qm", "rename the file")
+	write(t, root, "README.md", "the shop")
+	git(t, root, "commit", "-qam", "describe the shop")
+	mkdir(t, root, "shop")
+	git(t, root, "mv", "cart/basket.go", "shop/basket.go")
+	git(t, root, "commit", "-qm", "move the file")
+
+	for _, target := range []string{"", "shop"} {
+		if got := newSince(t, root, target, "HEAD~3"); len(got) != 0 {
+			t.Errorf("renamed twice, target %q: got %v, want nothing new", target, got)
+		}
+	}
+	write(t, root, "shop/basket.go", cleared)
+	for _, target := range []string{"", "shop"} {
+		if got := newSince(t, root, target, "HEAD~3"); !onlyClear(got) {
+			t.Errorf("renamed twice and edited, target %q: got %v, want only the new violation in Clear", target, got)
+		}
+	}
+}
+
+// keepsNames reports whether the file system lists a file by the name it was written with. HFS+
+// stores non-ASCII names decomposed, while Git prints them composed.
+func keepsNames(t *testing.T, name string) bool {
+	t.Helper()
+	dir := t.TempDir()
+	write(t, dir, name, "")
+	entries, err := os.ReadDir(dir)
+	return err == nil && len(entries) == 1 && entries[0].Name() == name
+}
+
+func TestConduct_FollowsARenameToANonASCIIName(t *testing.T) {
+	if !keepsNames(t, "café.go") {
+		t.Skip("the file system rewrites non-ASCII names, so they differ from the ones Git prints")
+	}
+	root := committedCart(t)
+	mkdir(t, root, "shop")
+	git(t, root, "mv", "cart/cart.go", "shop/café.go")
+	git(t, root, "commit", "-qm", "rename the file")
+
+	for _, target := range []string{"", "shop", "shop/café.go"} {
+		if got := newSince(t, root, target, "HEAD~1"); len(got) != 0 {
+			t.Errorf("renamed to a non-ASCII name, target %q: got %v, want nothing new", target, got)
+		}
+	}
+	write(t, root, "shop/café.go", cleared)
+	for _, target := range []string{"", "shop", "shop/café.go"} {
+		if got := newSince(t, root, target, "HEAD~1"); !onlyClear(got) {
+			t.Errorf("renamed to a non-ASCII name and edited, target %q: got %v, want only the new violation in Clear", target, got)
+		}
+	}
+}
+
+func TestConduct_LeavesOutAGeneratedFileMovedIntoTheTarget(t *testing.T) {
+	const generated = "// Code generated by stringer; DO NOT EDIT.\n\npackage cart\n\nfunc tag(n int) string {\n\tif n > 0 {\n\t\treturn \"paid\"\n\t} else {\n\t\treturn \"free\"\n\t}\n}\n"
+	root := committed(t, map[string]string{"go.mod": goMod, "cart/cart.go": cartSource, "gen/tags.go": generated})
+	git(t, root, "mv", "gen/tags.go", "cart/tags.go")
+	git(t, root, "commit", "-qm", "move the generated file")
+
+	if got := newSince(t, root, "cart", "HEAD~1"); len(got) != 0 {
+		t.Errorf("generated file moved in: got %v, want nothing new", got)
+	}
+	write(t, root, "cart/cart.go", cleared)
+	if got := newSince(t, root, "cart", "HEAD~1"); !onlyClear(got) {
+		t.Errorf("generated file moved in, cart edited: got %v, want only the new violation in Clear", got)
+	}
+}

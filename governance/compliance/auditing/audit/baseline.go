@@ -41,17 +41,19 @@ func (s Scope) judgeChange(terms *charter.Charter) (verdict.Verdict, error) {
 // code is added above them.
 type known map[string]int
 
-func knownKey(root string, found verdict.Violation) string {
-	path, err := filepath.Rel(root, found.At.Path)
+// knownKey names a Violation by the path of its file under a root directory, its axiom and its
+// guidance. The path is given apart: a file moved since may be counted under its path of today.
+func knownKey(root, path string, found verdict.Violation) string {
+	relative, err := filepath.Rel(root, path)
 	if err != nil {
-		path = found.At.Path
+		relative = path
 	}
-	return filepath.ToSlash(path) + "\x00" + found.Axiom + "\x00" + found.Guidance
+	return filepath.ToSlash(relative) + "\x00" + found.Axiom + "\x00" + found.Guidance
 }
 
-// count records one Violation found under a root directory.
-func (k known) count(root string, found verdict.Violation) {
-	k[knownKey(root, found)]++
+// count records one Violation found in a file at a path under a root directory.
+func (k known) count(root, path string, found verdict.Violation) {
+	k[knownKey(root, path, found)]++
 }
 
 // outnumbers reports whether this count holds more Violations under a key than an earlier one.
@@ -66,10 +68,10 @@ func (k known) missingFrom(tree worktree, today []verdict.Violation) []verdict.V
 	root := tree.dir
 	now := known{}
 	for _, found := range today {
-		now.count(root, found)
+		now.count(root, found.At.Path, found)
 	}
 	return slices.DeleteFunc(slices.Clone(today), func(found verdict.Violation) bool {
-		return !now.outnumbers(k, knownKey(root, found))
+		return !now.outnumbers(k, knownKey(root, found.At.Path, found))
 	})
 }
 
@@ -90,20 +92,66 @@ func (c changes) violationsBefore(scope Scope, terms *charter.Charter) (known, e
 }
 
 // auditedAt writes the Go files of a commit under root, audits the target there and counts
-// what it finds.
+// what it finds. A file Git recognizes as renamed since is counted under its path of today, and
+// a file that moved into the target from outside it is audited where it was then.
 func (c changes) auditedAt(base, root string, scope Scope, terms *charter.Charter) (known, error) {
 	before := known{}
 	audited, err := c.restore(base, root, scope.TargetPath)
 	if err != nil {
 		return nil, err
 	}
+	moved, err := c.movedSince(base, root)
+	if err != nil {
+		return nil, err
+	}
 	scope.TargetPath = audited.target
 	// A target that could not be audited then yields the empty Verdict: nothing was known before.
 	was, _ := scope.judge(terms)
+	before.tally(audited.dir, moved, was)
+	return before, before.countMovedIn(audited.dir, moved, scope, terms)
+}
+
+// tally counts the Violations of an audit of the earlier commit, each under the path its file
+// has today.
+func (k known) tally(root string, moved moves, was verdict.Verdict) {
 	for found := range was.AllViolations() {
-		before.count(audited.dir, found)
+		k.count(root, moved.currentPath(found.At.Path), found)
 	}
-	return before, nil
+}
+
+// countMovedIn audits, one at a time, the files that moved into the target of the Scope from
+// outside it, where they were at the earlier commit.
+func (k known) countMovedIn(root string, moved moves, scope Scope, terms *charter.Charter) error {
+	sources := moved.into(scope.TargetPath)
+	failures := make([]error, 0, len(sources))
+	for _, old := range sources {
+		scope.TargetPath = old
+		failures = append(failures, k.countFormer(root, moved, scope, terms))
+	}
+	return errors.Join(failures...)
+}
+
+// countFormer counts the Violations a file the audit reads had at the earlier commit, under its
+// path of today. A generated file is left out, as today's audit leaves it out. Git says the file
+// existed then, so one that cannot be audited is an error.
+func (k known) countFormer(root string, moved moves, scope Scope, terms *charter.Charter) error {
+	if !(coverage{terms: terms}).admits(filepath.Base(scope.TargetPath)) || isGeneratedFile(scope.TargetPath) {
+		return nil
+	}
+	was, err := scope.judge(terms)
+	k.tally(root, moved, was)
+	return err
+}
+
+// isGeneratedFile reports whether a Go file carries the marker of a file written by a program.
+// A file that cannot be read or parsed is not known to be generated.
+func isGeneratedFile(path string) bool {
+	source, err := os.ReadFile(path)
+	if err != nil {
+		return false
+	}
+	inspected, err := golang.Inspect(path, source)
+	return err == nil && inspected.IsGenerated()
 }
 
 // restored is where the target lies in the copy of an earlier commit.
