@@ -128,120 +128,113 @@ func (b bearing) sameTypeAs(other bearing) bool {
 // Hops resolve os saltos de uma Chain: a quem cada um é feito, seguindo o tipo de quem inicia a
 // cadeia e o que cada campo e cada método devolve. Um salto que não se resolve segue sem tipo.
 func (p *Project) Hops(within *Artifact, chain Chain) Hops {
+	return p.course.hops(within, chain)
+}
+
+// course resolves the hops of a Chain and who each hop is asked of: whether that type is an
+// object of the Project, whether it belongs to an outside package and whether the call returns
+// the type it was asked of. It tracks a bearing (the nature and the package of its type) rather
+// than a Nature alone, because the package of a type outside the Project is known only from the
+// Reference that names it; so it re-resolves each step from what was written instead of using
+// passage, and a call that names no method of the type ends the chain's typing instead of being
+// read as the call of a function value.
+type course struct {
+	atlas   atlas
+	reading reading
+	lineage lineage
+}
+
+// hops resolves the hops of a Chain written in an Artifact.
+func (c course) hops(within *Artifact, chain Chain) Hops {
 	route := chain.route()
-	at := p.bearingOf(within, route.Root)
+	at := c.bearingOf(within, route.Root)
 	hops := make(Hops, 0, len(route.Path))
 	for step := range route.Steps() {
-		next := p.beyond(at, step)
-		asked := Hop{object: p.isObject(at.nature), outside: p.isOutside(at.home), stays: at.sameTypeAs(next)}
+		next := c.beyond(at, step)
+		asked := Hop{object: c.lineage.isObject(at.nature), outside: c.isOutside(at.home), stays: at.sameTypeAs(next)}
 		hops = hops.with(at.hop(step, asked))
 		at = next
 	}
 	return hops.last(len(chain.Steps))
 }
 
-// isObject informa se a natureza é um tipo do Project com comportamento, e não uma estrutura de dados.
-func (p *Project) isObject(nature Nature) bool {
-	return p.behaves(nature, 0)
-}
-
-// behaves informa se um tipo declarado no Project tem comportamento: não é um struct, declara
-// algum método ou embute um tipo que tem, cujos métodos passam a ser seus.
-func (p *Project) behaves(nature Nature, depth int) bool {
-	if !nature.IsDeclared() || depth >= resolutionDepth {
-		return false
-	}
-	if !nature.IsStruct() || p.repertoire.declaresMethods(nature.Identity()) {
-		return true
-	}
-	return p.embedsBehavior(nature.Declaration, depth)
-}
-
-// embedsBehavior informa se algum campo embutido do struct é um tipo com comportamento.
-func (p *Project) embedsBehavior(owner Declaration, depth int) bool {
-	return owner.embedsAny(func(embedded FieldSpec) bool {
-		return p.behaves(p.NatureOf(owner.source, embedded.Type), depth+1)
-	})
-}
-
 // isOutside informa se o pacote é conhecido e não faz parte do Project: uma biblioteca externa.
-func (p *Project) isOutside(importPath string) bool {
-	return importPath != "" && !p.packages.holds(importPath)
+func (c course) isOutside(importPath string) bool {
+	return importPath != "" && !c.atlas.includes(importPath)
 }
 
 // bearingOf situa uma Reference escrita em um Artifact.
-func (p *Project) bearingOf(within *Artifact, ref Reference) bearing {
-	nature := p.NatureOf(within, ref)
+func (c course) bearingOf(within *Artifact, ref Reference) bearing {
+	nature := c.reading.nature(within, ref)
 	if nature.IsDeclared() {
 		return bearing{nature: nature, home: nature.home()}
 	}
-	return bearing{nature: nature, home: p.homeOf(within, ref, 0)}
+	return bearing{nature: nature, home: c.homeOf(within, ref, 0)}
 }
 
 // homeOf devolve o pacote do tipo por trás de uma Reference que o Project não declara: o pacote
 // que qualifica o tipo, a função ou a variável. Uma função ou variável do Project é seguida até
 // o tipo que ela declara.
-func (p *Project) homeOf(within *Artifact, ref Reference, depth int) string {
+func (c course) homeOf(within *Artifact, ref Reference, depth int) string {
 	if within == nil || !ref.IsTraceable() || ref.Holds() || depth >= resolutionDepth {
 		return ""
 	}
-	if written, declared, found := p.declaredBehind(within, ref); found {
-		return p.homeOf(written, declared, depth+1)
+	if written, declared, found := c.declaredBehind(within, ref); found {
+		return c.homeOf(written, declared, depth+1)
 	}
 	if ref.Qualifier == "" {
 		return ""
 	}
-	pkg, _ := p.packageBehind(within, ref.Qualifier)
+	pkg, _ := c.atlas.packageBehind(within, ref.Qualifier)
 	return pkg
 }
 
 // declaredBehind devolve o tipo declarado por uma função ou variável do Project, com o Artifact
 // onde foi escrito.
-func (p *Project) declaredBehind(within *Artifact, ref Reference) (*Artifact, Reference, bool) {
-	pkg, _ := p.packageBehind(within, ref.Qualifier)
-	id := Identity{Package: pkg, Name: ref.Name}
-	if returned, found := p.repertoire.deedOf(routine{Owner: Identity{Package: pkg}, Name: ref.Name}); found && ref.Shape == ShapeResult {
+func (c course) declaredBehind(within *Artifact, ref Reference) (*Artifact, Reference, bool) {
+	pkg, _ := c.atlas.packageBehind(within, ref.Qualifier)
+	if returned, found := c.atlas.deedOf(routine{Owner: Identity{Package: pkg}, Name: ref.Name}); found && ref.Shape == ShapeResult {
 		written, result := returned.returning()
 		return written, result, true
 	}
-	if held, found := p.variables[id]; found && ref.Shape == ShapeVariable {
+	if held, found := c.atlas.variableNamed(within, ref); found && ref.Shape == ShapeVariable {
 		return held.written, held.spec.Type, true
 	}
 	return nil, Reference{}, false
 }
 
 // beyond devolve onde a cadeia está depois de um passo; sem tipo, quando o passo não se resolve.
-func (p *Project) beyond(at bearing, step string) bearing {
+func (c course) beyond(at bearing, step string) bearing {
 	if step == elementStep {
-		return p.held(at.nature, at.element())
+		return c.held(at.nature, at.element())
 	}
 	if step == leadingStep {
-		return p.held(at.nature, at.leading())
+		return c.held(at.nature, at.leading())
 	}
 	if method, isCall := strings.CutSuffix(step, callSuffix); isCall {
-		return p.returned(at.nature, method)
+		return c.returned(at.nature, method)
 	}
-	reached, found := p.possessionOf(at.nature, step)
+	reached, found := c.lineage.possessionOf(at.nature, step)
 	if !found {
 		return bearing{}
 	}
-	return p.bearingOf(at.typeOfPossession(reached))
+	return c.bearingOf(at.typeOfPossession(reached))
 }
 
 // held situa o que uma coleção ou um iterador guarda.
-func (p *Project) held(holder Nature, element Reference) bearing {
+func (c course) held(holder Nature, element Reference) bearing {
 	if !holder.holdsElements() {
 		return bearing{}
 	}
-	return p.bearingOf(holder.written, element)
+	return c.bearingOf(holder.written, element)
 }
 
 // returned situa o que um método devolve.
-func (p *Project) returned(holder Nature, method string) bearing {
-	called, found := p.methodOf(holder, method)
+func (c course) returned(holder Nature, method string) bearing {
+	called, found := c.lineage.methodOf(holder, method)
 	if !found {
 		return bearing{}
 	}
-	known, _ := p.repertoire.deedOf(called)
-	return p.bearingOf(holder.typeOfResult(known))
+	known, _ := c.atlas.deedOf(called)
+	return c.bearingOf(holder.typeOfResult(known))
 }

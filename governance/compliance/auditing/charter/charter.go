@@ -34,9 +34,7 @@ const FileName = ".strictly.yaml"
 // The zero Charter is the built-in default.
 type Charter struct {
 	board      switchboard
-	numbers    limits
-	vocabulary vocabulary
-	entrusted  entrustment
+	provisions provisions
 	tests      bool
 }
 
@@ -82,30 +80,27 @@ const defaultDepth = 1
 
 // Boundary establishes the terms of demeter/train-wreck as the project configured them.
 func (c *Charter) Boundary() trust.Boundary {
-	return trust.Establish(c.numbers.of(trust.Axiom, maxDepth, defaultDepth), true)
+	return c.provisions.boundary()
 }
 
 // Ceiling establishes the terms of calisthenics/one-level-indentation as the project configured them.
 func (c *Charter) Ceiling() indentation.Ceiling {
-	return indentation.Enforce(c.numbers.of(indentation.Axiom, maxDepth, defaultDepth))
+	return c.provisions.ceiling()
 }
 
 // FieldLimit establishes the terms of calisthenics/max-instance-variables as the project configured them.
 func (c *Charter) FieldLimit() state.Limit {
-	return state.Allow(c.numbers.of(state.Axiom, maxFields, state.DefaultFields))
+	return c.provisions.fieldLimit()
 }
 
 // SizeLimit establishes the terms of calisthenics/small-entities as the project configured them.
 func (c *Charter) SizeLimit() size.Limit {
-	return size.Allow(
-		c.numbers.of(size.Axiom, maxLines, size.DefaultLines),
-		c.numbers.of(size.Axiom, maxFiles, size.DefaultFiles),
-	)
+	return c.provisions.sizeLimit()
 }
 
 // Glossary establishes the terms of calisthenics/no-abbreviations as the project configured them.
 func (c *Charter) Glossary() naming.Glossary {
-	return c.vocabulary.glossary(c.numbers.of(naming.Axiom, minLength, naming.DefaultLength))
+	return c.provisions.glossary()
 }
 
 // vocabulary holds the words a project adds to the allowed and to the forbidden ones.
@@ -252,12 +247,12 @@ func (c *Charter) Enables(axiom string) bool {
 
 // DedicatedTypes returns a copy of the structs with auxiliary fields declared as First-Class Collections.
 func (c *Charter) DedicatedTypes() []artifact.Identity {
-	return c.entrusted.dedicatedTypes()
+	return c.provisions.dedicatedTypes()
 }
 
 // Custody establishes the terms of first-class-collections as the project configured them.
 func (c *Charter) Custody() (collections.Custody, error) {
-	return c.entrusted.custody()
+	return c.provisions.custody()
 }
 
 // Kind is what a file is to an audit, as the Dialect that reads it tells.
@@ -371,7 +366,7 @@ func Parse(raw []byte) (Charter, error) {
 
 // charter turns the document into a Charter, reporting every invalid axiom entry at once.
 func (d document) charter() (Charter, error) {
-	terms := Charter{board: newSwitchboard(), numbers: limits{}, tests: d.Tests}
+	terms := Charter{board: newSwitchboard(), provisions: newProvisions(), tests: d.Tests}
 	return terms, d.Axioms.adoptedBy(&terms)
 }
 
@@ -395,7 +390,7 @@ func (c *Charter) adopt(axiom string, node yaml.Node) error {
 	if err != nil {
 		return err
 	}
-	common, err := c.adoptTerms(axiom, raw)
+	common, err := c.provisions.adopt(axiom, raw)
 	if err == nil {
 		err = c.board.set(axiom, common)
 	}
@@ -403,73 +398,6 @@ func (c *Charter) adopt(axiom string, node yaml.Node) error {
 		return fmt.Errorf("axiom %s: %w", axiom, err)
 	}
 	return nil
-}
-
-func (c *Charter) adoptTerms(axiom string, raw []byte) (switches, error) {
-	switch axiom {
-	case collections.Axiom:
-		return c.adoptCollectionTerms(raw)
-	case trust.Axiom, indentation.Axiom:
-		return c.adoptDepthTerms(axiom, raw)
-	case state.Axiom:
-		return c.adoptFieldTerms(raw)
-	case size.Axiom:
-		return c.adoptSizeTerms(raw)
-	case naming.Axiom:
-		return c.adoptNamingTerms(raw)
-	}
-	var terms switches
-	err := decodeStrictly(raw, &terms)
-	return terms, err
-}
-
-func (c *Charter) adoptDepthTerms(axiom string, raw []byte) (switches, error) {
-	var terms depthTerms
-	if err := decodeStrictly(raw, &terms); err != nil {
-		return switches{}, err
-	}
-	return terms.switches, c.numbers.set(axiom, maxDepth, terms.MaxDepth)
-}
-
-func (c *Charter) adoptFieldTerms(raw []byte) (switches, error) {
-	var terms fieldTerms
-	if err := decodeStrictly(raw, &terms); err != nil {
-		return switches{}, err
-	}
-	return terms.switches, c.numbers.set(state.Axiom, maxFields, terms.MaxFields)
-}
-
-func (c *Charter) adoptSizeTerms(raw []byte) (switches, error) {
-	var terms sizeTerms
-	if err := decodeStrictly(raw, &terms); err != nil {
-		return switches{}, err
-	}
-	return terms.switches, errors.Join(
-		c.numbers.set(size.Axiom, maxLines, terms.MaxLines),
-		c.numbers.set(size.Axiom, maxFiles, terms.MaxFiles),
-	)
-}
-
-func (c *Charter) adoptNamingTerms(raw []byte) (switches, error) {
-	var terms namingTerms
-	if err := decodeStrictly(raw, &terms); err != nil {
-		return switches{}, err
-	}
-	c.vocabulary = vocabulary{allowed: terms.Allowed, forbidden: terms.Forbidden}
-	return terms.switches, c.numbers.set(naming.Axiom, minLength, terms.MinLength)
-}
-
-func (c *Charter) adoptCollectionTerms(raw []byte) (switches, error) {
-	var terms collectionTerms
-	if err := decodeStrictly(raw, &terms); err != nil {
-		return switches{}, err
-	}
-	if _, err := collections.Establish(terms.Level, nil); err != nil {
-		return switches{}, err
-	}
-	dedicated, err := terms.dedicatedTypes()
-	c.entrusted = entrustment{level: terms.Level, dedicated: dedicated}
-	return terms.switches, err
 }
 
 // identities reads every entry, and reports all the malformed ones together.

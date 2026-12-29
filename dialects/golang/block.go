@@ -14,9 +14,8 @@ import (
 // function literal are transparent: the control blocks written inside them belong to the level
 // where they appear, so nesting cannot hide behind a closure.
 type outline struct {
-	fset   *token.FileSet
-	path   string
-	blocks level
+	locator locator
+	blocks  level
 }
 
 // level holds the control blocks of one nesting level.
@@ -27,8 +26,8 @@ func (l *level) add(block artifact.Block) {
 }
 
 // blocksIn returns the control blocks found directly under the given nodes.
-func blocksIn(fset *token.FileSet, path string, nodes ...ast.Node) []artifact.Block {
-	drawn := &outline{fset: fset, path: path}
+func blocksIn(at locator, nodes ...ast.Node) []artifact.Block {
+	drawn := &outline{locator: at}
 	drawn.walk(nodes...)
 	return drawn.blocks
 }
@@ -82,18 +81,13 @@ func (o *outline) add(block artifact.Block) {
 	o.blocks.add(block)
 }
 
-func (o *outline) at(pos token.Pos) artifact.Location {
-	position := o.fset.Position(pos)
-	return artifact.Location{Path: o.path, Line: position.Line, Column: position.Column}
-}
-
 // block builds a control block whose children are everything nested in its body. The clauses of
 // a switch or select are not levels of their own: their statements are children of the block.
 func (o *outline) block(kind artifact.BlockKind, pos token.Pos, body *ast.BlockStmt) artifact.Block {
 	return artifact.Block{
 		Kind:     kind,
-		At:       o.at(pos),
-		Children: blocksIn(o.fset, o.path, body),
+		At:       o.locator.at(pos),
+		Children: blocksIn(o.locator, body),
 	}
 }
 
@@ -111,7 +105,7 @@ func (o *outline) conditional(stmt *ast.IfStmt) artifact.Block {
 func (o *outline) elseBranch(stmt ast.Stmt) *artifact.Block {
 	chained, isChained := stmt.(*ast.IfStmt)
 	if !isChained {
-		return &artifact.Block{Kind: artifact.BlockIf, At: o.at(stmt.Pos()), Children: blocksIn(o.fset, o.path, stmt)}
+		return &artifact.Block{Kind: artifact.BlockIf, At: o.locator.at(stmt.Pos()), Children: blocksIn(o.locator, stmt)}
 	}
 	o.walk(chained.Init, chained.Cond)
 	branch := o.conditional(chained)

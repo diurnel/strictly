@@ -350,3 +350,167 @@ func (t Traffic) handles(position int, accepted func(Reference) bool) []Handling
 func (t Traffic) passesOn(position int) iter.Seq[Forward] {
 	return t.Forwards.From(position)
 }
+
+// trail decides which possession of the Project an Access reaches, looking through conversions,
+// package variables and what functions and methods return unchanged.
+type trail struct {
+	atlas   atlas
+	reading reading
+	lineage lineage
+	passage passage
+}
+
+// locate finds the possession an Access reaches, starting at the given depth.
+func (t trail) locate(within *Artifact, subject Access, depth int) (Possession, bool) {
+	if !subject.IsSubject() || depth >= resolutionDepth {
+		return Possession{}, false
+	}
+	if subject.IsConverted() {
+		return t.convertedFrom(within, subject, depth)
+	}
+	if len(subject.Path) == 0 {
+		return t.standalone(within, subject.Root, depth)
+	}
+	return t.follow(t.reading.nature(within, subject.Root), subject.Path, depth)
+}
+
+// convertedFrom finds the converted value of a conversion to a type of the Project. As the syntax
+// is the same, T(x) is the call of a function when the package declares a function T: then what
+// it returns is found. A conversion to a type outside the Project is not found.
+func (t trail) convertedFrom(within *Artifact, subject Access, depth int) (Possession, bool) {
+	if t.callsFunction(within, subject.Via) {
+		return t.locate(within, subject.asCall(), depth+1)
+	}
+	if !t.converts(within, subject.Via) {
+		return Possession{}, false
+	}
+	return t.locate(within, subject.unconverted(), depth+1)
+}
+
+// callsFunction reports whether the name written in an Artifact is that of a package function of the Project.
+func (t trail) callsFunction(within *Artifact, named Reference) bool {
+	pkg, known := t.atlas.packageBehind(within, named.Qualifier)
+	_, found := t.atlas.deedOf(routine{Owner: Identity{Package: pkg}, Name: named.Name})
+	return known && found
+}
+
+// converts reports whether T(x), written in an Artifact, is a conversion to a type declared in the Project.
+func (t trail) converts(within *Artifact, target Reference) bool {
+	_, declared := t.atlas.declared(within, target)
+	return declared && !t.callsFunction(within, target)
+}
+
+// standalone finds the possession of an Access without a path: the package variable itself,
+// or what a package function delivers.
+func (t trail) standalone(within *Artifact, root Reference, depth int) (Possession, bool) {
+	if root.Shape == ShapeVariable {
+		return t.variableBehind(within, root)
+	}
+	called, found := t.passage.functionBehind(within, Access{Root: root})
+	if !found {
+		return Possession{}, false
+	}
+	return t.yieldOf(called, depth)
+}
+
+// variableBehind returns a package variable as a possession without an owner.
+func (t trail) variableBehind(within *Artifact, root Reference) (Possession, bool) {
+	held, found := t.atlas.variableNamed(within, root)
+	if !found {
+		return Possession{}, false
+	}
+	spec := held.spec
+	field := FieldSpec{Name: spec.Name, Type: spec.Type, At: spec.At}
+	return Possession{Field: field, Nature: t.reading.nature(held.written, spec.Type)}, true
+}
+
+// yieldOf finds the field or the variable a function or method returns unchanged.
+func (t trail) yieldOf(called routine, depth int) (Possession, bool) {
+	known, _ := t.atlas.deedOf(called)
+	written, yielded := known.yielded()
+	return t.locate(written, yielded, depth+1)
+}
+
+// follow goes down one step at a time; the last step of the path is the possession sought.
+func (t trail) follow(holder Nature, steps Path, depth int) (Possession, bool) {
+	if len(steps) == 1 {
+		return t.arrival(holder, steps[0], depth)
+	}
+	next, found := t.passage.past(holder, steps[0])
+	if !found {
+		return Possession{}, false
+	}
+	return t.follow(next, steps[1:], depth)
+}
+
+// arrival finds the possession at the last step of the path: the field with that name,
+// or what the method called there delivers as it is.
+func (t trail) arrival(holder Nature, step string, depth int) (Possession, bool) {
+	method, isCall := strings.CutSuffix(step, callSuffix)
+	if !isCall {
+		return t.lineage.possessionOf(holder, step)
+	}
+	called, found := t.lineage.methodOf(holder, method)
+	if !found {
+		return Possession{}, false
+	}
+	return t.yieldOf(called, depth)
+}
+
+// forwarding decides which parameter a handover reaches and what is done with it, following what
+// one function passes on to another.
+type forwarding struct {
+	atlas   atlas
+	passage passage
+	trail   trail
+}
+
+// relays returns what is done with the parameter that receives the field of a Handover, by the
+// function or the method called and by those it passes the parameter on to.
+func (f forwarding) relays(within *Artifact, handover Handover) []Relay {
+	called, found := f.passage.routineBehind(within, handover.Through)
+	if !found {
+		return nil
+	}
+	relays := f.relaysOf(called, handover.Position, 0)
+	for i := range relays {
+		relays[i].Routine = called.Name
+	}
+	return relays
+}
+
+// relaysOf gathers what a function does with a parameter and what the functions it passes the parameter on to do.
+func (f forwarding) relaysOf(called routine, position, depth int) []Relay {
+	known, _ := f.atlas.deedOf(called)
+	kinds := known.handles(position, f.accepting(known.written))
+	relays := make([]Relay, 0, len(kinds))
+	for _, kind := range kinds {
+		relays = append(relays, Relay{Kind: kind, Performer: called.Owner})
+	}
+	if depth >= resolutionDepth {
+		return relays
+	}
+	for forward := range known.passesOn(position) {
+		relays = append(relays, f.forwarded(known.written, forward, depth)...)
+	}
+	return relays
+}
+
+// forwarded follows a parameter passed on to the function that receives it. A parameter converted
+// before it is passed on is followed only when the conversion is to a type of the Project.
+func (f forwarding) forwarded(written *Artifact, forward Forward, depth int) []Relay {
+	next, found := f.passage.routineBehind(written, forward.Through)
+	if !found || !f.accepting(written)(forward.Via) {
+		return nil
+	}
+	return f.relaysOf(next, forward.To, depth+1)
+}
+
+// accepting returns the filter of the handlings and forwards made after a conversion, in the
+// function written in the given Artifact: those made without a conversion, and those made after a
+// conversion to a type of the Project.
+func (f forwarding) accepting(within *Artifact) func(Reference) bool {
+	return func(via Reference) bool {
+		return !via.IsNamed() || f.trail.converts(within, via)
+	}
+}

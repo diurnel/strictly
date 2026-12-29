@@ -52,16 +52,15 @@ func (b Behavior) linesOwnedBy(owner string) int {
 // LinesOf devolve o tamanho de um tipo declarado no Artifact: as linhas da sua declaração mais
 // as dos seus métodos, onde quer que estejam no pacote.
 func (p *Project) LinesOf(within *Artifact, spec TypeSpec) int {
-	return spec.LineCount + p.census.methodLines(within.Package, spec.Name)
+	return p.atlas.linesOf(within, spec)
 }
 
 // FileCount devolve quantos arquivos o pacote do Artifact tem, sem testes nem arquivos gerados.
 func (p *Project) FileCount(within *Artifact) int {
-	return len(p.census[within.Package])
+	return p.atlas.fileCount(within)
 }
 
 // Leads informa se o Artifact é o primeiro arquivo do seu pacote, onde o pacote é julgado.
 func (p *Project) Leads(within *Artifact) bool {
-	paths := p.census.paths(within.Package)
-	return len(paths) > 0 && paths[0] == within.Path
+	return p.atlas.leads(within)
 }

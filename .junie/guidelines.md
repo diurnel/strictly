@@ -42,7 +42,7 @@ This codebase strictly enforces **Domain-Driven Design (DDD)**, **Screaming Arch
    └── compliance/                         # SUBDOMAIN
        └── auditing/                       # BOUNDED CONTEXT
            ├── verdict/                    # AGGREGATE (verdict.go)
-           ├── charter/                    # AGGREGATE (charter.go, reads .strictly.yaml)
+           ├── charter/                    # AGGREGATE (charter.go, reads .strictly.yaml; provisions.go, the terms of each axiom)
            ├── catalog/                    # READ MODEL (catalog.go)
            └── audit/                      # BUSINESS PROCESS (conduct.go, docket.go, reach.go)
    dialects/                               # Language translators -> artifact.Artifact

@@ -32,7 +32,7 @@ func (s Scope) judgeChange(terms *charter.Charter) (verdict.Verdict, error) {
 	if err != nil {
 		return verdict.Verdict{}, err
 	}
-	brought := before.missingFrom(differing.dir, now.Violations())
+	brought := before.missingFrom(differing.tree, now.Violations())
 	return now.Retaining(brought), nil
 }
 
@@ -62,7 +62,8 @@ func (k known) outnumbers(earlier known, key string) bool {
 // missingFrom returns the Violations of today that the earlier audit did not have. When a file
 // has more Violations under the same key than before, nothing tells the new ones from the old
 // ones, so every Violation under that key is returned.
-func (k known) missingFrom(root string, today []verdict.Violation) []verdict.Violation {
+func (k known) missingFrom(tree worktree, today []verdict.Violation) []verdict.Violation {
+	root := tree.dir
 	now := known{}
 	for _, found := range today {
 		now.count(root, found)
@@ -113,29 +114,29 @@ type restored struct {
 
 // restore writes the Go files of a commit under root and says where the target lies there.
 func (c changes) restore(base, root, target string) (restored, error) {
-	up, err := c.run("rev-parse", "--show-cdup")
+	up, err := c.tree.run("rev-parse", "--show-cdup")
 	if err != nil {
 		return restored{}, err
 	}
-	prefix, err := c.run("rev-parse", "--show-prefix")
+	prefix, err := c.tree.run("rev-parse", "--show-prefix")
 	if err != nil {
 		return restored{}, err
 	}
-	top := changes{dir: filepath.Join(c.dir, strings.TrimSpace(up))}
+	top := worktree{dir: filepath.Join(c.tree.dir, strings.TrimSpace(up))}
 	if err := top.archive(base, root); err != nil {
 		return restored{}, err
 	}
 	dir := filepath.Join(root, filepath.FromSlash(strings.TrimSpace(prefix)))
-	if c.holds(target, target) {
+	if c.tree.holds(target, target) {
 		return restored{dir: dir, target: dir}, nil
 	}
 	return restored{dir: dir, target: filepath.Join(dir, filepath.Base(target))}, nil
 }
 
 // archive streams the tree of a commit out of Git and writes what an audit reads under root.
-func (c changes) archive(base, root string) error {
+func (w worktree) archive(base, root string) error {
 	var stderr bytes.Buffer
-	command := exec.Command("git", "-C", c.dir, "archive", "--format=tar", base)
+	command := exec.Command("git", "-C", w.dir, "archive", "--format=tar", base)
 	command.Stderr = &stderr
 	stream, err := command.StdoutPipe()
 	if err != nil {

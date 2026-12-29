@@ -20,9 +20,21 @@ func spanOf(expr ast.Expr) span {
 // origins holds what the expressions of a function stand for, as known where each is written.
 type origins map[span]artifact.Access
 
-// note remembers what an expression stands for.
-func (o origins) note(expr ast.Expr, stood artifact.Access) {
-	o[spanOf(expr)] = stood
+// mark remembers what an expression stands for at this point of the function, so that a chain
+// that starts at it knows the type its first hop is asked of. A composite literal stands for the
+// type it builds. Nothing is remembered while surveying, when there are no origins.
+func (o origins) mark(expr ast.Expr, names *lexicon) {
+	if o == nil {
+		return
+	}
+	stood, known := names.access(expr)
+	if literal, isLiteral := expr.(*ast.CompositeLit); isLiteral {
+		built, isBuilt := constructedType(literal)
+		stood, known = artifact.Access{Root: built}, isBuilt
+	}
+	if known {
+		o[spanOf(expr)] = stood
+	}
 }
 
 // of returns what an expression stands for; nothing that can be traced when it is not known.
@@ -35,8 +47,7 @@ func (o origins) of(expr ast.Expr) artifact.Access {
 
 // itinerary collects the chains of a function body, in source order.
 type itinerary struct {
-	fset     *token.FileSet
-	path     string
+	locator  locator
 	packages map[string]bool
 	origins  origins
 	chains   route
@@ -51,8 +62,8 @@ func (r *route) add(chain artifact.Chain) {
 
 // chainsIn returns every chain written under a node, including the ones inside the arguments
 // of a call and inside function literals. The origins give each chain the type it starts at.
-func chainsIn(fset *token.FileSet, path string, node ast.Node, packages map[string]bool, known origins) artifact.Chains {
-	travelled := &itinerary{fset: fset, path: path, packages: packages, origins: known}
+func chainsIn(at locator, node ast.Node, packages map[string]bool, known origins) artifact.Chains {
+	travelled := &itinerary{locator: at, packages: packages, origins: known}
 	ast.Inspect(node, travelled.visit)
 	return artifact.Chains(travelled.chains)
 }
@@ -80,13 +91,12 @@ func (i *itinerary) record(expr ast.Expr) {
 	if start.name == "" || !taken.isChain() {
 		return
 	}
-	position := i.fset.Position(start.node.Pos())
 	i.chains.add(artifact.Chain{
 		Initiator:     start.name,
 		IsPackageCall: start.isIdentifier && i.packages[start.name],
 		Steps:         taken.names(),
 		Route:         start.route(taken, i.origins),
-		At:            artifact.Location{Path: i.path, Line: position.Line, Column: position.Column},
+		At:            i.locator.at(start.node.Pos()),
 	})
 }
 

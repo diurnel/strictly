@@ -7,3 +7,6 @@ axioms:
     enabled: true
     max_fields: 5
     severity: error
+  calisthenics/small-entities:
+    enabled: true
+    severity: error

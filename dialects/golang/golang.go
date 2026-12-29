@@ -21,14 +21,15 @@ func Inspect(path string, source []byte) (*artifact.Artifact, error) {
 	}
 
 	importedPkgs := extractPackageNames(file)
-	scope := surveyScope(fset, path, file, importedPkgs)
-	lines := codeLinesOf(source)
+	at := locator{fset: fset, path: path}
+	scope := surveyScope(at, file, importedPkgs)
+	translating := translation{locator: at, packages: importedPkgs, scope: scope, lines: codeLinesOf(source)}
 
 	var types artifact.Types
 	var behaviors artifact.Behaviors
 	for _, decl := range file.Decls {
-		types = append(types, typesDeclaredBy(fset, path, decl, lines)...)
-		behaviors = append(behaviors, behaviorsDeclaredBy(fset, path, decl, importedPkgs, scope, lines)...)
+		types = append(types, translating.declaredTypes(decl)...)
+		behaviors = append(behaviors, translating.behaviorsOf(decl)...)
 	}
 
 	return &artifact.Artifact{
@@ -56,88 +57,105 @@ func isGenerated(preamble []byte) bool {
 	return generatedMarker.Match(preamble)
 }
 
-// typesDeclaredBy returns the types of a type declaration, and nothing for any other declaration.
-func typesDeclaredBy(fset *token.FileSet, path string, decl ast.Decl, lines codeLines) artifact.Types {
-	gen, ok := decl.(*ast.GenDecl)
-	if !ok || gen.Tok != token.TYPE {
-		return nil
-	}
-	return extractTypes(fset, path, gen, lines)
-}
-
-// behaviorsDeclaredBy returns the behavior of a function declaration and the behaviors written
-// in the initializers of package-level variables, and nothing for any other declaration.
-func behaviorsDeclaredBy(
-	fset *token.FileSet,
-	path string,
-	decl ast.Decl,
-	importedPkgs map[string]bool,
-	scope scope,
-	lines codeLines,
-) artifact.Behaviors {
-	if gen, ok := decl.(*ast.GenDecl); ok {
-		return initializing{fset: fset, path: path, packages: importedPkgs, scope: scope, lines: lines}.behaviorsOf(gen)
-	}
-	fn, ok := decl.(*ast.FuncDecl)
-	if !ok {
-		return nil
-	}
-	seen := scope.observe(fset, path, fn)
-	var chains artifact.Chains
-	if fn.Body != nil {
-		chains = chainsIn(fset, path, fn.Body, importedPkgs, seen.origins)
-	}
-	return artifact.Behaviors{extractBehavior(fset, path, fn, lines, chains, seen.traffic)}
-}
-
-// initializing reads the code written where package-level variables are initialized: the
-// function literals and the chains of `var handle = func() { ... }` or of a table of handlers.
-// That code runs like any function body, so it is a Behavior named after the variable.
-type initializing struct {
-	fset     *token.FileSet
-	path     string
+// translation is a Go source file being translated into an Artifact: where its positions lie,
+// the local names of the packages it imports, what its package-level declarations bring into
+// scope and the lines that hold code. Every declaration of the file is read against them.
+type translation struct {
+	locator  locator
 	packages map[string]bool
 	scope    scope
 	lines    codeLines
 }
 
-// behaviorsOf returns one Behavior for each variable of the declaration whose initializer does something.
-func (i initializing) behaviorsOf(gen *ast.GenDecl) artifact.Behaviors {
+// declaredTypes returns the types of a type declaration, and nothing for any other declaration.
+func (t translation) declaredTypes(decl ast.Decl) artifact.Types {
+	gen, ok := decl.(*ast.GenDecl)
+	if !ok || gen.Tok != token.TYPE {
+		return nil
+	}
+	specs := make(artifact.Types, 0, len(gen.Specs))
+	for _, spec := range gen.Specs {
+		specs = append(specs, t.declaredType(spec.(*ast.TypeSpec)))
+	}
+	return specs
+}
+
+// declaredType translates one type declaration, measured in lines of code.
+func (t translation) declaredType(spec *ast.TypeSpec) artifact.TypeSpec {
+	start, end := t.locator.span(spec)
+	return artifact.TypeSpec{
+		Name:       spec.Name.Name,
+		IsExported: spec.Name.IsExported(),
+		Definition: artifact.Definition{
+			Underlying: referenceOf(spec.Type),
+			IsAlias:    spec.Assign != token.NoPos,
+			Parameters: namesOf(spec.TypeParams),
+			Fields:     extractFields(t.locator, spec.Type),
+			Methods:    extractMethods(spec.Type),
+		},
+		LineCount: t.lines.within(start, end),
+		At:        t.locator.at(spec.Pos()),
+	}
+}
+
+// behaviorsOf returns the behavior of a function declaration and the behaviors written in the
+// initializers of package-level variables, and nothing for any other declaration.
+func (t translation) behaviorsOf(decl ast.Decl) artifact.Behaviors {
+	if gen, ok := decl.(*ast.GenDecl); ok {
+		return t.initializersOf(gen)
+	}
+	fn, ok := decl.(*ast.FuncDecl)
+	if !ok {
+		return nil
+	}
+	seen := t.scope.observe(t.locator, fn)
+	var chains artifact.Chains
+	if fn.Body != nil {
+		chains = chainsIn(t.locator, fn.Body, t.packages, seen.origins)
+	}
+	return artifact.Behaviors{extractBehavior(t.locator, fn, t.lines, chains, seen.traffic)}
+}
+
+// initializersOf reads the code written where package-level variables are initialized: the
+// function literals and the chains of `var handle = func() { ... }` or of a table of handlers.
+// That code runs like any function body, so it is a Behavior named after the variable. It
+// returns one Behavior for each variable of the declaration whose initializer does something.
+func (t translation) initializersOf(gen *ast.GenDecl) artifact.Behaviors {
 	if gen.Tok != token.VAR {
 		return nil
 	}
 	var behaviors artifact.Behaviors
 	for _, spec := range gen.Specs {
-		behaviors = append(behaviors, i.behaviorOf(spec.(*ast.ValueSpec))...)
+		behaviors = append(behaviors, t.initializerOf(spec.(*ast.ValueSpec))...)
 	}
 	return behaviors
 }
 
-// behaviorOf returns the Behavior of one initializer, or nothing when it holds no control block,
-// no chain and no handling of a collection.
-func (i initializing) behaviorOf(spec *ast.ValueSpec) artifact.Behaviors {
+// initializerOf returns the Behavior of one initializer, or nothing when it holds no control
+// block, no chain and no handling of a collection.
+func (t translation) initializerOf(spec *ast.ValueSpec) artifact.Behaviors {
 	if len(spec.Values) == 0 {
 		return nil
 	}
 	if held, isFunction := functionHeldBy(spec); isFunction {
-		return behaviorsDeclaredBy(i.fset, i.path, held, i.packages, i.scope, i.lines)
+		return t.behaviorsOf(held)
 	}
 	written := make([]ast.Node, 0, len(spec.Values))
 	for _, value := range spec.Values {
 		written = append(written, value)
 	}
-	seen := i.scope.witnessing(i.fset, i.path, nil, written...)
+	seen := t.scope.witnessing(t.locator, nil, written...)
 	var chains artifact.Chains
 	for _, value := range written {
-		chains = append(chains, chainsIn(i.fset, i.path, value, i.packages, seen.origins)...)
+		chains = append(chains, chainsIn(t.locator, value, t.packages, seen.origins)...)
 	}
-	start, end := i.fset.Position(spec.Pos()), i.fset.Position(spec.End())
+	start, end := t.locator.span(spec)
 	behavior := artifact.Behavior{
 		Name: spec.Names[0].Name,
-		At:   artifact.Location{Path: i.path, Line: start.Line, Column: start.Column},
+		At:   t.locator.at(spec.Pos()),
 		Body: artifact.Body{
-			Lines:  i.lines.within(start, end),
-			Blocks: blocksIn(i.fset, i.path, written...),
+			Lines:  t.lines.within(start, end),
+			Blocks: blocksIn(t.locator, written...),
 			Chains: chains,
 		},
 		Traffic: artifact.Traffic{Handlings: seen.traffic.Handlings, Handovers: seen.traffic.Handovers},
@@ -193,32 +211,6 @@ func localPackageName(imp *ast.ImportSpec) string {
 	return filepath.Base(strings.Trim(imp.Path.Value, `"`))
 }
 
-func extractTypes(fset *token.FileSet, path string, gen *ast.GenDecl, lines codeLines) artifact.Types {
-	specs := make(artifact.Types, 0, len(gen.Specs))
-	for _, spec := range gen.Specs {
-		specs = append(specs, extractType(fset, path, spec.(*ast.TypeSpec), lines))
-	}
-	return specs
-}
-
-func extractType(fset *token.FileSet, path string, spec *ast.TypeSpec, lines codeLines) artifact.TypeSpec {
-	start := fset.Position(spec.Pos())
-	end := fset.Position(spec.End())
-	return artifact.TypeSpec{
-		Name:       spec.Name.Name,
-		IsExported: spec.Name.IsExported(),
-		Definition: artifact.Definition{
-			Underlying: referenceOf(spec.Type),
-			IsAlias:    spec.Assign != token.NoPos,
-			Parameters: namesOf(spec.TypeParams),
-			Fields:     extractFields(fset, path, spec.Type),
-			Methods:    extractMethods(spec.Type),
-		},
-		LineCount: lines.within(start, end),
-		At:        artifact.Location{Path: path, Line: start.Line, Column: start.Column},
-	}
-}
-
 // extractMethods lists the methods an interface declares, each with what it returns.
 func extractMethods(expr ast.Expr) artifact.Methods {
 	declared, ok := expr.(*ast.InterfaceType)
@@ -254,36 +246,34 @@ func firstResult(signature *ast.FuncType) artifact.Reference {
 	return referenceOf(signature.Results.List[0].Type)
 }
 
-func extractFields(fset *token.FileSet, path string, expr ast.Expr) artifact.Fields {
+func extractFields(where locator, expr ast.Expr) artifact.Fields {
 	st, ok := expr.(*ast.StructType)
 	if !ok || st.Fields == nil {
 		return nil
 	}
 	var fields artifact.Fields
 	for _, f := range st.Fields.List {
-		fields = append(fields, fieldsDeclaredBy(fset, path, f)...)
+		fields = append(fields, fieldsDeclaredBy(where, f)...)
 	}
 	return fields
 }
 
 // fieldsDeclaredBy expands one struct field declaration (a, b T) into one FieldSpec per name.
 // An embedded field has no name of its own and is known by its type name.
-func fieldsDeclaredBy(fset *token.FileSet, path string, field *ast.Field) []artifact.FieldSpec {
+func fieldsDeclaredBy(where locator, field *ast.Field) []artifact.FieldSpec {
 	ref := referenceOf(field.Type)
 	spec := artifact.FieldSpec{Type: ref, Primitive: primitiveNamed(field.Type)}
 	if len(field.Names) == 0 {
-		pos := fset.Position(field.Pos())
 		spec.Name = ref.Name
 		spec.Kind = artifact.FieldEmbedded
-		spec.At = artifact.Location{Path: path, Line: pos.Line, Column: pos.Column}
+		spec.At = where.at(field.Pos())
 		return []artifact.FieldSpec{spec}
 	}
 	fields := make([]artifact.FieldSpec, 0, len(field.Names))
 	for _, name := range field.Names {
-		pos := fset.Position(name.Pos())
 		spec.Name = name.Name
 		spec.Kind = kindOfName(name)
-		spec.At = artifact.Location{Path: path, Line: pos.Line, Column: pos.Column}
+		spec.At = where.at(name.Pos())
 		fields = append(fields, spec)
 	}
 	return fields
@@ -431,33 +421,31 @@ func primitiveNamed(declared ast.Expr) string {
 }
 
 // inputsOf lists the parameters a function declares; an unnamed parameter keeps an empty name.
-func inputsOf(fset *token.FileSet, path string, list *ast.FieldList) artifact.Inputs {
+func inputsOf(where locator, list *ast.FieldList) artifact.Inputs {
 	if list == nil {
 		return nil
 	}
 	var inputs artifact.Inputs
 	for _, declared := range list.List {
-		inputs = append(inputs, inputsDeclaredBy(fset, path, declared)...)
+		inputs = append(inputs, inputsDeclaredBy(where, declared)...)
 	}
 	return inputs
 }
 
 // inputsDeclaredBy expands one parameter declaration (a, b T) into one Input per name.
-func inputsDeclaredBy(fset *token.FileSet, path string, declared *ast.Field) artifact.Inputs {
+func inputsDeclaredBy(where locator, declared *ast.Field) artifact.Inputs {
 	primitive := primitiveNamed(declared.Type)
-	declaredType := referenceOf(declared.Type)
+	reference := referenceOf(declared.Type)
 	if len(declared.Names) == 0 {
-		at := fset.Position(declared.Pos())
-		return artifact.Inputs{{Type: declaredType, Primitive: primitive, At: artifact.Location{Path: path, Line: at.Line, Column: at.Column}}}
+		return artifact.Inputs{{Type: reference, Primitive: primitive, At: where.at(declared.Pos())}}
 	}
 	inputs := make(artifact.Inputs, 0, len(declared.Names))
 	for _, name := range declared.Names {
-		at := fset.Position(name.Pos())
 		inputs = append(inputs, artifact.Input{
 			Name:      name.Name,
-			Type:      declaredType,
+			Type:      reference,
 			Primitive: primitive,
-			At:        artifact.Location{Path: path, Line: at.Line, Column: at.Column},
+			At:        where.at(name.Pos()),
 		})
 	}
 	return inputs
@@ -478,22 +466,21 @@ func isGoPrimitive(name string) bool {
 // extractBehavior builds the Behavior of a function declaration from its signature, its body
 // and the chains and collection traffic already read from that body.
 func extractBehavior(
-	fset *token.FileSet,
-	path string,
+	where locator,
 	function *ast.FuncDecl,
 	lines codeLines,
 	chains artifact.Chains,
 	traffic artifact.Traffic,
 ) artifact.Behavior {
-	start, end := fset.Position(function.Pos()), fset.Position(function.End())
+	start, end := where.span(function)
 	body := artifact.Body{Lines: lines.within(start, end), Chains: chains, Accessor: accessorOf(function)}
 	if function.Body != nil {
-		body.Blocks = blocksIn(fset, path, function.Body)
+		body.Blocks = blocksIn(where, function.Body)
 	}
 	return artifact.Behavior{
 		Name:      function.Name.Name,
-		At:        artifact.Location{Path: path, Line: start.Line, Column: start.Column},
-		Signature: signatureOf(fset, path, function),
+		At:        where.at(function.Pos()),
+		Signature: signatureOf(where, function),
 		Body:      body,
 		Traffic:   traffic,
 	}
@@ -501,11 +488,11 @@ func extractBehavior(
 
 // signatureOf reads who receives a function, whether it is exported, what it takes and the
 // shape of the first value it returns.
-func signatureOf(fset *token.FileSet, path string, function *ast.FuncDecl) artifact.Signature {
+func signatureOf(where locator, function *ast.FuncDecl) artifact.Signature {
 	signature := artifact.Signature{
 		IsExported: function.Name.IsExported(),
 		Parameters: namesOf(function.Type.TypeParams),
-		Inputs:     inputsOf(fset, path, function.Type.Params),
+		Inputs:     inputsOf(where, function.Type.Params),
 		Result:     firstResult(function.Type),
 	}
 	if function.Recv != nil && len(function.Recv.List) > 0 {

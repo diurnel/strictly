@@ -136,6 +136,6 @@ Done:
 - `.strictly.yaml`, severities per axiom with `--fail-on`, incomplete audits and the exit codes above.
 - Strictly passes its own audit (`make dogfood`) and golangci-lint (`make lint`: complexity budget, dependency direction between packages, correctness, idiom and doc comments); a `pre-commit` hook runs both. The `check` workflow in `.github/workflows` runs `make check` on every push to `main` and on every pull request.
 
-All nine rules of Object Calisthenics are covered. Of the opt-in axioms, Strictly holds its own code only to `calisthenics/no-getters-setters`, `calisthenics/no-abbreviations` and `calisthenics/max-instance-variables` (with `max_fields: 5`, as an `error`), which its `.strictly.yaml` enables.
+All nine rules of Object Calisthenics are covered. Of the opt-in axioms, Strictly holds its own code only to `calisthenics/no-getters-setters`, `calisthenics/no-abbreviations`, `calisthenics/max-instance-variables` (with `max_fields: 5`, as an `error`) and `calisthenics/small-entities` (with its default limits of 100 lines of code and 10 files, as an `error`), which its `.strictly.yaml` enables.
 
 What is left, and the decisions still open, lives in the GitHub issues of `diurnel/strictly`. Issue #2 maps the work to hold Strictly to the rest of its opt-in axioms.
