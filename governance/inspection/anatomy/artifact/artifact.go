@@ -73,7 +73,7 @@ type TypeSpec struct {
 	Name       string
 	IsExported bool       // Visível fora do pacote
 	Definition Definition // O que o tipo é: a forma subjacente, os parâmetros de tipo e as posses
-	LineCount  int
+	LineCount  int        // Lines of code of the declaration (ncloc): comments and blank lines are left out
 	At         Location
 }
 

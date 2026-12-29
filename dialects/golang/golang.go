@@ -22,12 +22,13 @@ func Inspect(path string, source []byte) (*artifact.Artifact, error) {
 
 	importedPkgs := extractPackageNames(file)
 	scope := surveyScope(fset, path, file, importedPkgs)
+	lines := codeLinesOf(source)
 
 	var types artifact.Types
 	var behaviors artifact.Behaviors
 	for _, decl := range file.Decls {
-		types = append(types, typesDeclaredBy(fset, path, decl)...)
-		behaviors = append(behaviors, behaviorsDeclaredBy(fset, path, decl, importedPkgs, scope)...)
+		types = append(types, typesDeclaredBy(fset, path, decl, lines)...)
+		behaviors = append(behaviors, behaviorsDeclaredBy(fset, path, decl, importedPkgs, scope, lines)...)
 	}
 
 	return &artifact.Artifact{
@@ -56,12 +57,12 @@ func isGenerated(preamble []byte) bool {
 }
 
 // typesDeclaredBy returns the types of a type declaration, and nothing for any other declaration.
-func typesDeclaredBy(fset *token.FileSet, path string, decl ast.Decl) artifact.Types {
+func typesDeclaredBy(fset *token.FileSet, path string, decl ast.Decl, lines codeLines) artifact.Types {
 	gen, ok := decl.(*ast.GenDecl)
 	if !ok || gen.Tok != token.TYPE {
 		return nil
 	}
-	return extractTypes(fset, path, gen)
+	return extractTypes(fset, path, gen, lines)
 }
 
 // behaviorsDeclaredBy returns the behavior of a function declaration and the behaviors written
@@ -72,9 +73,10 @@ func behaviorsDeclaredBy(
 	decl ast.Decl,
 	importedPkgs map[string]bool,
 	scope scope,
+	lines codeLines,
 ) artifact.Behaviors {
 	if gen, ok := decl.(*ast.GenDecl); ok {
-		return initializing{fset: fset, path: path, packages: importedPkgs, scope: scope}.behaviorsOf(gen)
+		return initializing{fset: fset, path: path, packages: importedPkgs, scope: scope, lines: lines}.behaviorsOf(gen)
 	}
 	fn, ok := decl.(*ast.FuncDecl)
 	if !ok {
@@ -85,7 +87,7 @@ func behaviorsDeclaredBy(
 	if fn.Body != nil {
 		chains = chainsIn(fset, path, fn.Body, importedPkgs, seen.origins)
 	}
-	return artifact.Behaviors{extractBehavior(fset, path, fn, chains, seen.traffic)}
+	return artifact.Behaviors{extractBehavior(fset, path, fn, lines, chains, seen.traffic)}
 }
 
 // initializing reads the code written where package-level variables are initialized: the
@@ -96,6 +98,7 @@ type initializing struct {
 	path     string
 	packages map[string]bool
 	scope    scope
+	lines    codeLines
 }
 
 // behaviorsOf returns one Behavior for each variable of the declaration whose initializer does something.
@@ -117,7 +120,7 @@ func (i initializing) behaviorOf(spec *ast.ValueSpec) artifact.Behaviors {
 		return nil
 	}
 	if held, isFunction := functionHeldBy(spec); isFunction {
-		return behaviorsDeclaredBy(i.fset, i.path, held, i.packages, i.scope)
+		return behaviorsDeclaredBy(i.fset, i.path, held, i.packages, i.scope, i.lines)
 	}
 	written := make([]ast.Node, 0, len(spec.Values))
 	for _, value := range spec.Values {
@@ -133,7 +136,7 @@ func (i initializing) behaviorOf(spec *ast.ValueSpec) artifact.Behaviors {
 		Name: spec.Names[0].Name,
 		At:   artifact.Location{Path: i.path, Line: start.Line, Column: start.Column},
 		Body: artifact.Body{
-			Lines:  end.Line - start.Line + 1,
+			Lines:  i.lines.within(start, end),
 			Blocks: blocksIn(i.fset, i.path, written...),
 			Chains: chains,
 		},
@@ -190,15 +193,15 @@ func localPackageName(imp *ast.ImportSpec) string {
 	return filepath.Base(strings.Trim(imp.Path.Value, `"`))
 }
 
-func extractTypes(fset *token.FileSet, path string, gen *ast.GenDecl) artifact.Types {
+func extractTypes(fset *token.FileSet, path string, gen *ast.GenDecl, lines codeLines) artifact.Types {
 	specs := make(artifact.Types, 0, len(gen.Specs))
 	for _, spec := range gen.Specs {
-		specs = append(specs, extractType(fset, path, spec.(*ast.TypeSpec)))
+		specs = append(specs, extractType(fset, path, spec.(*ast.TypeSpec), lines))
 	}
 	return specs
 }
 
-func extractType(fset *token.FileSet, path string, spec *ast.TypeSpec) artifact.TypeSpec {
+func extractType(fset *token.FileSet, path string, spec *ast.TypeSpec, lines codeLines) artifact.TypeSpec {
 	start := fset.Position(spec.Pos())
 	end := fset.Position(spec.End())
 	return artifact.TypeSpec{
@@ -211,7 +214,7 @@ func extractType(fset *token.FileSet, path string, spec *ast.TypeSpec) artifact.
 			Fields:     extractFields(fset, path, spec.Type),
 			Methods:    extractMethods(spec.Type),
 		},
-		LineCount: end.Line - start.Line + 1,
+		LineCount: lines.within(start, end),
 		At:        artifact.Location{Path: path, Line: start.Line, Column: start.Column},
 	}
 }
@@ -478,11 +481,12 @@ func extractBehavior(
 	fset *token.FileSet,
 	path string,
 	function *ast.FuncDecl,
+	lines codeLines,
 	chains artifact.Chains,
 	traffic artifact.Traffic,
 ) artifact.Behavior {
 	start, end := fset.Position(function.Pos()), fset.Position(function.End())
-	body := artifact.Body{Lines: end.Line - start.Line + 1, Chains: chains, Accessor: accessorOf(function)}
+	body := artifact.Body{Lines: lines.within(start, end), Chains: chains, Accessor: accessorOf(function)}
 	if function.Body != nil {
 		body.Blocks = blocksIn(fset, path, function.Body)
 	}

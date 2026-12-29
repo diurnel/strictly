@@ -10,9 +10,11 @@ import (
 // Axiom identifica o axioma julgado por este pacote.
 const Axiom = "calisthenics/small-entities"
 
-// Limites de Jeff Bay: nenhuma classe com mais de 50 linhas, nenhum pacote com mais de 10 arquivos.
+// The default limits, taken from the 90th percentile of the Go tree: a type, with its methods,
+// holds at most 100 lines of code (ncloc, as SonarQube counts them, without comments or blank
+// lines), and a package at most 10 files.
 const (
-	DefaultLines = 50
+	DefaultLines = 100
 	DefaultFiles = 10
 )
 

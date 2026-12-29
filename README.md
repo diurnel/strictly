@@ -117,7 +117,7 @@ axioms:
     max_fields: 2
   calisthenics/small-entities:
     enabled: true
-    max_lines: 50
+    max_lines: 100            # lines of code; 50 is the Calisthenics training setup
     max_files: 10
   calisthenics/no-abbreviations:
     enabled: true

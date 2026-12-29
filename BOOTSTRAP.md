@@ -55,7 +55,7 @@ The other rules of Object Calisthenics are opt-in: they stay off until the proje
 |---|---|---|---|
 | 3 | `calisthenics/wrap-primitives` | A primitive written directly, also behind a pointer, in an exported field of an exported struct or in a parameter of an exported function or method. Aliases are not resolved. | none |
 | 6 | `calisthenics/no-abbreviations` | A declared name (type, field, function, method, parameter) that is too short or holds a known abbreviation. Receivers and local variables are not judged. | `min_length` (`3`), `allowed`, `forbidden` |
-| 7 | `calisthenics/small-entities` | A type that, with its methods, has more lines than the limit, and a package with more files than the limit. | `max_lines` (`50`), `max_files` (`10`) |
+| 7 | `calisthenics/small-entities` | A type that, with its methods, has more lines of code than the limit (comments and blank lines left out), and a package with more files than the limit. | `max_lines` (`100`, in lines of code), `max_files` (`10`) |
 | 8 | `calisthenics/max-instance-variables` | A struct with more fields than the limit, applied to every inspected struct without exceptions. | `max_fields` (`2`) |
 | 9 | `calisthenics/no-getters-setters` | A method whose whole body returns one field of its receiver or stores one parameter in it, whatever its name. | none |
 

@@ -255,3 +255,23 @@ func mustWrite(t *testing.T, path, content string) {
 		t.Fatal(err)
 	}
 }
+
+func TestParse_RefusesSizeLimitsThatAllowNothing(t *testing.T) {
+	tests := []struct {
+		name string
+		raw  string
+		want string
+	}{
+		{"SIZE-07 max_lines: 0 is refused", "axioms:\n  calisthenics/small-entities:\n    max_lines: 0\n", "max_lines must be at least 1, got 0"},
+		{"SIZE-07 max_files: 0 is refused", "axioms:\n  calisthenics/small-entities:\n    max_files: 0\n", "max_files must be at least 1, got 0"},
+		{"SIZE-07 a negative max_lines is refused", "axioms:\n  calisthenics/small-entities:\n    max_lines: -1\n", "max_lines must be at least 1, got -1"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := charter.Parse([]byte(tt.raw))
+			if err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Errorf("got error %v, want one that mentions %q", err, tt.want)
+			}
+		})
+	}
+}

@@ -12,3 +12,7 @@ coverage.out
 .DS_Store
 .idea/
 .vscode/
+
+# Local specs and agent settings
+.specs/
+.claude/

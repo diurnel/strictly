@@ -305,3 +305,22 @@ func TestRun_AxiomsAndExplain(t *testing.T) {
 		t.Errorf("got code %d, stderr %q", code, stderr)
 	}
 }
+
+func TestRun_RefusesSizeLimitsThatAllowNothing(t *testing.T) {
+	tests := []struct {
+		name    string
+		charter string
+	}{
+		{"SIZE-07 max_lines: 0 is refused and the audit exits 2", "axioms:\n  calisthenics/small-entities:\n    enabled: true\n    max_lines: 0\n"},
+		{"SIZE-07 max_files: 0 is refused and the audit exits 2", "axioms:\n  calisthenics/small-entities:\n    enabled: true\n    max_files: 0\n"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			root := workspace(t, map[string]string{"clean/clean.go": "package clean\n\nfunc Clean() {}\n", ".strictly.yaml": tt.charter})
+			code, stdout, stderr := execute("check", root)
+			if code != 2 || stdout != "" || !strings.Contains(stderr, "must be at least 1, got 0") {
+				t.Errorf("got code %d, stdout %q, stderr %q", code, stdout, stderr)
+			}
+		})
+	}
+}

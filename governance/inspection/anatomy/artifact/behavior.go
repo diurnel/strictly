@@ -97,7 +97,7 @@ func (r Receiver) reachesOwnedField(chain Chain, ownedFields map[string]bool) bo
 // Body é a forma do corpo de um comportamento: o tamanho, os blocos de controle, as cadeias de
 // colaboração e, quando é só isso, o campo do dono que ele devolve ou grava.
 type Body struct {
-	Lines    int      // Linhas da declaração, da assinatura ao fim do corpo
+	Lines    int      // Lines of code (ncloc), from the signature to the end of the body: comments and blank lines are left out
 	Blocks   Blocks   // Blocos de controle do primeiro nível
 	Chains   Chains   // Cadeias de colaboração
 	Accessor Accessor // Preenchido quando o corpo só devolve ou só grava um campo do dono
