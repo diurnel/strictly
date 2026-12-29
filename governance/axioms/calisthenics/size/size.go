@@ -1,4 +1,4 @@
-// Package size julga o axioma calisthenics/small-entities: tipos curtos e pacotes com poucos arquivos.
+// Package size judges the axiom calisthenics/small-entities: short types and packages with few files.
 package size
 
 import (
@@ -7,7 +7,7 @@ import (
 	"github.com/diurnel/strictly/governance/inspection/anatomy/artifact"
 )
 
-// Axiom identifica o axioma julgado por este pacote.
+// Axiom identifies the axiom this package judges.
 const Axiom = "calisthenics/small-entities"
 
 // The default limits, taken from the 90th percentile of the Go tree: a type, with its methods,
@@ -18,13 +18,13 @@ const (
 	DefaultFiles = 10
 )
 
-// Limit governa o tamanho de um tipo, somado aos seus métodos, e o de um pacote.
+// Limit governs the size of a type, together with its methods, and that of a package.
 type Limit struct {
 	maxLines int
 	maxFiles int
 }
 
-// Allow define os limites de linhas por tipo e de arquivos por pacote.
+// Allow sets the limits of lines per type and of files per package.
 func Allow(maxLines, maxFiles int) Limit {
 	if maxLines <= 0 {
 		maxLines = DefaultLines
@@ -35,22 +35,22 @@ func Allow(maxLines, maxFiles int) Limit {
 	return Limit{maxLines: maxLines, maxFiles: maxFiles}
 }
 
-// Breach é um tipo ou um pacote maior do que o limite.
+// Breach is a type or a package larger than the limit.
 type Breach struct {
-	Subject string // O que passou do limite (ex: type 'Cart', package 'cart')
-	Unit    string // lines ou files
+	Subject string // What went past the limit (e.g. type 'Cart', package 'cart')
+	Unit    string // lines or files
 	Actual  int
 	Max     int
 	At      artifact.Location
 }
 
-// Guidance retorna a orientação concisa de correção.
+// Guidance returns the concise guidance to fix the Breach.
 func (b Breach) Guidance() string {
 	return fmt.Sprintf("%s has %d %s (max %d); split it along its responsibilities", b.Subject, b.Actual, b.Unit, b.Max)
 }
 
-// Detect audita os tipos declarados em um Artifact, cada um com os métodos que o Project
-// conhece dele, e o pacote do Artifact. O pacote é julgado uma vez só, no seu primeiro arquivo.
+// Detect audits the types declared in an Artifact, each with the methods the Project
+// knows of it, and the package of the Artifact. The package is judged only once, in its first file.
 func Detect(limit Limit, project *artifact.Project, target *artifact.Artifact) []Breach {
 	if target == nil {
 		return nil
@@ -65,7 +65,7 @@ func Detect(limit Limit, project *artifact.Project, target *artifact.Artifact) [
 	return found
 }
 
-// long devolve a quebra de um tipo com mais linhas do que o limite.
+// long returns the breach of a type with more lines than the limit.
 func (l Limit) long(lines int, spec artifact.TypeSpec) []Breach {
 	if lines <= l.maxLines {
 		return nil
@@ -74,8 +74,8 @@ func (l Limit) long(lines int, spec artifact.TypeSpec) []Breach {
 	return []Breach{{Subject: subject, Unit: "lines", Actual: lines, Max: l.maxLines, At: spec.At}}
 }
 
-// crowded devolve a quebra de um pacote com mais arquivos do que o limite, reportada no
-// primeiro arquivo do pacote.
+// crowded returns the breach of a package with more files than the limit, reported in the
+// first file of the package.
 func (l Limit) crowded(project *artifact.Project, target *artifact.Artifact) []Breach {
 	files := project.FileCount(target)
 	if files <= l.maxFiles || !project.Leads(target) {

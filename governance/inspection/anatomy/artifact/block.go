@@ -5,10 +5,10 @@ import (
 	"slices"
 )
 
-// BlockKind classifica a natureza de um bloco de controle de fluxo.
+// BlockKind classifies the nature of a control flow Block.
 type BlockKind string
 
-// Naturezas de bloco de controle reconhecidas em qualquer linguagem.
+// The kinds of control flow Block recognized in any language.
 const (
 	BlockIf     BlockKind = "IF"
 	BlockLoop   BlockKind = "LOOP"
@@ -16,15 +16,15 @@ const (
 	BlockSelect BlockKind = "SELECT"
 )
 
-// Block representa uma estrutura de controle de fluxo aninhada dentro de um Behavior.
+// Block represents a control flow structure nested inside a Behavior.
 type Block struct {
 	Kind       BlockKind
 	At         Location
 	Children   Blocks
-	ElseBranch *Block // O ramo else, situado onde começa o que vem depois da palavra else; nil quando não há
+	ElseBranch *Block // The else branch, located where what follows the word else begins; nil when there is none
 }
 
-// Else devolve o ramo else do bloco, quando ele tem um.
+// Else returns the else branch of the Block, when it has one.
 func (b Block) Else() (Block, bool) {
 	if b.ElseBranch == nil {
 		return Block{}, false
@@ -32,15 +32,15 @@ func (b Block) Else() (Block, bool) {
 	return *b.ElseBranch, true
 }
 
-// AllChildren percorre os blocos aninhados diretamente neste.
+// AllChildren walks the Blocks nested directly in this one.
 func (b Block) AllChildren() iter.Seq[Block] {
 	return b.Children.All()
 }
 
-// Blocks são os blocos de controle de um mesmo nível de aninhamento.
+// Blocks are the control Blocks of one nesting level.
 type Blocks []Block
 
-// All percorre os blocos na ordem em que aparecem no código.
+// All walks the Blocks in the order they appear in the code.
 func (b Blocks) All() iter.Seq[Block] {
 	return slices.Values(b)
 }

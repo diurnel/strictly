@@ -1,5 +1,5 @@
-// Package indentation julga o axioma calisthenics/one-level-indentation:
-// um nível de bloco de controle por comportamento.
+// Package indentation judges the axiom calisthenics/one-level-indentation:
+// one level of control Block per Behavior.
 package indentation
 
 import (
@@ -8,7 +8,7 @@ import (
 	"github.com/diurnel/strictly/governance/inspection/anatomy/artifact"
 )
 
-// Breach representa um comportamento que se transformou em código "flecha" (arrow code).
+// Breach is a Behavior that has turned into arrow code.
 type Breach struct {
 	Behavior    string
 	ActualDepth int
@@ -16,7 +16,7 @@ type Breach struct {
 	At          artifact.Location
 }
 
-// Guidance retorna a orientação concisa de correção.
+// Guidance returns the concise guidance to fix the Breach.
 func (b Breach) Guidance() string {
 	return fmt.Sprintf(
 		"arrow code detected in '%s': indentation depth %d exceeds limit of %d; extract nested block into a cohesive helper",

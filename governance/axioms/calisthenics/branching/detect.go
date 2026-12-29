@@ -6,7 +6,7 @@ import (
 	"github.com/diurnel/strictly/governance/inspection/anatomy/artifact"
 )
 
-// Detect inspeciona os blocos condicionais de um Artifact em busca de ramos else.
+// Detect inspects the conditional blocks of an Artifact for else branches.
 func Detect(policy Policy, target *artifact.Artifact) []Breach {
 	if !policy.forbidElse || target == nil {
 		return nil
@@ -19,7 +19,7 @@ func Detect(policy Policy, target *artifact.Artifact) []Breach {
 	return found
 }
 
-// findings acumula as quebras à medida que os blocos de um Artifact são percorridos.
+// findings accumulates the breaches as the blocks of an Artifact are walked.
 type findings []Breach
 
 func (f *findings) inspectAll(behaviorName string, blocks iter.Seq[artifact.Block]) {
@@ -28,8 +28,8 @@ func (f *findings) inspectAll(behaviorName string, blocks iter.Seq[artifact.Bloc
 	}
 }
 
-// inspectBlock reporta o else do próprio bloco e depois desce pelos dois ramos.
-// O ramo else é inspecionado como bloco: em um `else if`, ele carrega o seu próprio else.
+// inspectBlock reports the else of the block itself and then descends into both branches.
+// The else branch is inspected as a block: in an `else if`, it carries its own else.
 func (f *findings) inspectBlock(behaviorName string, block artifact.Block) {
 	branch, found := block.Else()
 	if found {

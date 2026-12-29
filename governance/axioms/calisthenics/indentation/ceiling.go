@@ -1,14 +1,14 @@
 package indentation
 
-// Axiom identifica o axioma julgado por este pacote.
+// Axiom identifies the axiom this package judges.
 const Axiom = "calisthenics/one-level-indentation"
 
-// Ceiling governa a profundidade máxima de blocos de controle dentro de um Behavior.
+// Ceiling governs the maximum depth of control Blocks inside a Behavior.
 type Ceiling struct {
 	maxDepth int
 }
 
-// Enforce define o teto de indentação permitido (padrão Jeff Bay: 1).
+// Enforce sets the allowed indentation ceiling (Jeff Bay's default: 1).
 func Enforce(maxDepth int) Ceiling {
 	if maxDepth <= 0 {
 		maxDepth = 1
@@ -16,7 +16,7 @@ func Enforce(maxDepth int) Ceiling {
 	return Ceiling{maxDepth: maxDepth}
 }
 
-// ExceededBy informa se a profundidade passa do teto.
+// ExceededBy reports whether the depth goes past the ceiling.
 func (c Ceiling) ExceededBy(depth int) bool {
 	return depth > c.maxDepth
 }

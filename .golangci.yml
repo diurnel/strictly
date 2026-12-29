@@ -138,12 +138,6 @@ linters:
         - fmt.Fprint
         - fmt.Fprintf
         - fmt.Fprintln
-    misspell:
-      # Comments under governance/ are written in Portuguese; these are words of that language
-      # that the English dictionary takes for typos.
-      ignore-rules:
-        - convers
-        - eles
     nolintlint:
       # `//nolint:name // reason`, never a bare //nolint.
       require-specific: true

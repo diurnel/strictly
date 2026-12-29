@@ -6,7 +6,7 @@ import (
 	"github.com/diurnel/strictly/governance/inspection/anatomy/artifact"
 )
 
-// Detect audita todos os comportamentos de um Artifact contra o Ceiling de indentação.
+// Detect audits every Behavior of an Artifact against the indentation Ceiling.
 func Detect(ceiling Ceiling, target *artifact.Artifact) []Breach {
 	if target == nil {
 		return nil
@@ -19,7 +19,7 @@ func Detect(ceiling Ceiling, target *artifact.Artifact) []Breach {
 	return found
 }
 
-// findings acumula as quebras à medida que os blocos de um Artifact são percorridos.
+// findings accumulates the breaches as the blocks of an Artifact are walked.
 type findings []Breach
 
 func (f *findings) walkAll(ceiling Ceiling, behaviorName string, blocks iter.Seq[artifact.Block], depth int) {
@@ -28,11 +28,11 @@ func (f *findings) walkAll(ceiling Ceiling, behaviorName string, blocks iter.Seq
 	}
 }
 
-// walkBlock reporta o bloco que passa do Ceiling ou desce pelos seus dois ramos.
-// O ramo else fica no mesmo nível de decisão do if, inclusive ao longo de uma cadeia de `else if`.
+// walkBlock reports the Block that goes past the Ceiling or descends into its two branches.
+// The else branch stays at the decision level of the if, along a chain of `else if` too.
 func (f *findings) walkBlock(ceiling Ceiling, behaviorName string, block artifact.Block, depth int) {
 	if ceiling.ExceededBy(depth) {
-		// Não reporta filhos do mesmo bloco já violado para evitar ruído de tokens
+		// Children of a Block already in breach are not reported, to avoid token noise
 		*f = append(*f, Breach{
 			Behavior:    behaviorName,
 			ActualDepth: depth,

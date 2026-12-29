@@ -1,5 +1,5 @@
-// Package collections julga o axioma calisthenics/first-class-collections:
-// toda coleção tem um tipo próprio, dono de todo o comportamento sobre ela.
+// Package collections judges the axiom calisthenics/first-class-collections:
+// every Collection has a type of its own, which owns all behavior over it.
 package collections
 
 import (
@@ -14,17 +14,17 @@ var verbs = map[artifact.HandlingKind]string{
 	artifact.HandlingAggregation: "aggregated",
 }
 
-// Breach representa uma coleção manipulada fora do seu tipo dedicado,
-// ou dividindo uma estrutura com outros campos no nível restritivo.
+// Breach is a Collection handled outside its dedicated type,
+// or sharing a structure with other fields at the strict level.
 type Breach struct {
-	Collection string // Campo junto do dono (ex: Cart.items)
-	Scene      Scene  // Onde e como a coleção foi manipulada; vazia quando a quebra é de isolamento
-	Home       string // Tipo dedicado da coleção; vazio quando ela não tem um
-	Companions int    // Outros campos que dividem a estrutura (isolamento)
+	Collection string // Field with its owner (e.g. Cart.items)
+	Scene      Scene  // Where and how the Collection was handled; empty when the breach is one of isolation
+	Home       string // Dedicated type of the Collection; empty when it has none
+	Companions int    // Other fields that share the structure (isolation)
 	At         artifact.Location
 }
 
-// Guidance retorna a orientação concisa de correção.
+// Guidance returns the concise guidance to fix the Breach.
 func (b Breach) Guidance() string {
 	if b.Scene.isEmpty() {
 		return fmt.Sprintf(
@@ -44,27 +44,28 @@ func (b Breach) Guidance() string {
 	)
 }
 
-// handedTo devolve a quebra como causada pela função que recebeu o campo.
+// handedTo returns the breach as caused by the function that received the field.
 func (b Breach) handedTo(routine string) Breach {
 	b.Scene = b.Scene.handedTo(routine)
 	return b
 }
 
-// Scene é a manipulação de uma coleção fora do seu lar: o comportamento que a fez, a sua
-// natureza e, quando o comportamento entregou o campo a outra função, a função que a executou.
+// Scene is the Handling of a Collection outside its Home: the Behavior that made it, its
+// Nature and, when the Behavior handed the field over to another function, the function that
+// performed it.
 type Scene struct {
 	Behavior string
 	Kind     artifact.HandlingKind
-	Through  string // Função que recebeu o campo e o manipulou; vazio na manipulação direta
+	Through  string // Function that received the field and handled it; empty for a direct Handling
 }
 
-// isEmpty informa se não houve manipulação: a quebra é de isolamento.
+// isEmpty reports whether there was no Handling: the breach is one of isolation.
 func (s Scene) isEmpty() bool {
 	return s.Behavior == ""
 }
 
-// String descreve a manipulação e onde ela acontece: no próprio comportamento, ou na função
-// para a qual ele entregou o campo (ex: mutated in 'Add' through 'grow').
+// String describes the Handling and where it happens: in the Behavior itself, or in the function
+// it handed the field over to (e.g. mutated in 'Add' through 'grow').
 func (s Scene) String() string {
 	if s.Through == "" {
 		return fmt.Sprintf("%s in '%s'", verbs[s.Kind], s.Behavior)
@@ -72,7 +73,7 @@ func (s Scene) String() string {
 	return fmt.Sprintf("%s in '%s' through '%s'", verbs[s.Kind], s.Behavior, s.Through)
 }
 
-// handedTo devolve a manipulação como executada pela função que recebeu o campo.
+// handedTo returns the Handling as performed by the function that received the field.
 func (s Scene) handedTo(routine string) Scene {
 	s.Through = routine
 	return s

@@ -5,27 +5,27 @@ import (
 	"strings"
 )
 
-// Location identifica o ponto exato no código onde um fato ocorre.
+// Location identifies the exact point in the code where a fact occurs.
 type Location struct {
 	Path   string
 	Line   int
 	Column int
 }
 
-// Chain representa uma sequência de colaboração entre objetos (ex: customer.GetWallet().Deduct()).
+// Chain represents a sequence of collaboration between objects (e.g. customer.GetWallet().Deduct()).
 type Chain struct {
 	Initiator     string
 	IsPackageCall bool
 	Steps         Steps
-	Route         Access // A cadeia com o tipo de quem a inicia e a forma de cada salto; vazia quando não se sabe
+	Route         Access // The Chain with the type of its initiator and the form of each Hop; empty when unknown
 	At            Location
 }
 
-// Steps são os saltos de uma Chain, do primeiro ao último.
+// Steps are the Hops of a Chain, from first to last.
 type Steps []string
 
-// intermediateAmong informa se todos os saltos antes do último estão entre os métodos dados.
-// Uma cadeia de um salto só não tem salto intermediário.
+// intermediateAmong reports whether every Hop before the last is among the given methods.
+// A Chain of a single Hop has no intermediate Hop.
 func (s Steps) intermediateAmong(methods map[string]bool) bool {
 	if len(s) < 2 || len(methods) == 0 {
 		return false
@@ -33,7 +33,7 @@ func (s Steps) intermediateAmong(methods map[string]bool) bool {
 	return !slices.ContainsFunc(s[:len(s)-1], func(step string) bool { return !methods[step] })
 }
 
-// called devolve o Access de uma cadeia em que todo salto é uma chamada.
+// called returns the Access of a Chain in which every Hop is a call.
 func (s Steps) called() Access {
 	route := Access{}
 	for _, step := range s {
@@ -42,28 +42,28 @@ func (s Steps) called() Access {
 	return route
 }
 
-// after escreve os saltos em sequência a partir de quem inicia a cadeia.
+// after writes the Hops in sequence, starting from the initiator of the Chain.
 func (s Steps) after(initiator string) string {
 	return initiator + "." + strings.Join(s, ".")
 }
 
-// Chains são as cadeias de colaboração encontradas em um Behavior.
+// Chains are the collaboration Chains found in a Behavior.
 type Chains []Chain
 
-// Each visita cada cadeia na ordem em que aparece no código.
+// Each visits each Chain in the order it appears in the code.
 func (c Chains) Each(visit func(Chain)) {
 	for _, chain := range c {
 		visit(chain)
 	}
 }
 
-// Expression escreve a cadeia como aparece no código: quem inicia e cada salto.
+// Expression writes the Chain as it appears in the code: the initiator and each Hop.
 func (c Chain) Expression() string {
 	return c.Steps.after(c.Initiator)
 }
 
-// reachesOwnedField verifica se o próprio dono (receiver/this) fala diretamente
-// com uma posse sua (ex: c.wallet.Deduct()).
+// reachesOwnedField checks whether the owner itself (receiver/this) talks directly
+// to one of its Possessions (e.g. c.wallet.Deduct()).
 func (c Chain) reachesOwnedField(ownerAlias string, ownedFields map[string]bool) bool {
 	if ownerAlias == "" || c.Initiator != ownerAlias || len(c.Steps) < 2 {
 		return false
@@ -71,14 +71,14 @@ func (c Chain) reachesOwnedField(ownerAlias string, ownedFields map[string]bool)
 	return ownedFields[c.Steps[0]]
 }
 
-// StaysOnReceiver verifica se cada salto intermediário é um método fluente, que devolve o
-// próprio receptor. O último salto pode ser um método terminal (ex: Build(), Execute(), Save()).
+// StaysOnReceiver checks whether each intermediate Hop is a fluent method, one that returns the
+// receiver itself. The last Hop may be a terminal method (e.g. Build(), Execute(), Save()).
 func (c Chain) StaysOnReceiver(fluentMethods map[string]bool) bool {
 	return c.Steps.intermediateAmong(fluentMethods)
 }
 
-// route devolve o caminho tipado da cadeia. Quando ele não foi registrado, cada salto é lido
-// como uma chamada feita a um tipo desconhecido.
+// route returns the typed path of the Chain. When it was not recorded, each Hop is read
+// as a call made to an unknown type.
 func (c Chain) route() Access {
 	if len(c.Route.Path) > 0 {
 		return c.Route

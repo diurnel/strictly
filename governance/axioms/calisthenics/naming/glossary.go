@@ -1,5 +1,5 @@
-// Package naming julga o axioma calisthenics/no-abbreviations: os nomes declarados são escritos
-// por extenso.
+// Package naming judges the axiom calisthenics/no-abbreviations: declared names are written
+// in full.
 package naming
 
 import (
@@ -7,16 +7,16 @@ import (
 	"unicode"
 )
 
-// Axiom identifica o axioma julgado por este pacote.
+// Axiom identifies the axiom this package judges.
 const Axiom = "calisthenics/no-abbreviations"
 
-// DefaultLength é o menor nome aceito sem estar na lista de permitidos.
+// DefaultLength is the shortest name accepted without being on the allowed list.
 const DefaultLength = 3
 
-// words é um conjunto de palavras em minúsculas.
+// words is a set of lowercase words.
 type words map[string]bool
 
-// with devolve o conjunto acrescido das palavras dadas, em minúsculas.
+// with returns the set with the given words added, in lowercase.
 func (w words) with(added []string) words {
 	grown := make(words, len(w)+len(added))
 	for word := range w {
@@ -28,14 +28,14 @@ func (w words) with(added []string) words {
 	return grown
 }
 
-// shortWords são os nomes curtos que são palavras inteiras ou siglas de uso universal.
+// shortWords are the short names that are whole words or universally used acronyms.
 var shortWords = words{
 	"id": true, "ok": true, "io": true, "ip": true, "os": true, "db": true, "to": true, "of": true,
 	"at": true, "in": true, "on": true, "by": true, "is": true, "as": true, "up": true, "go": true,
 	"no": true, "or": true, "do": true,
 }
 
-// abbreviations são as abreviações conhecidas, cada uma com a palavra que ela encurta.
+// abbreviations are the known abbreviations, each with the word it shortens.
 var abbreviations = map[string]string{
 	"cfg": "configuration", "conf": "configuration", "msg": "message", "req": "request",
 	"resp": "response", "tmp": "temporary", "buf": "buffer", "str": "string", "num": "number",
@@ -49,16 +49,16 @@ var abbreviations = map[string]string{
 	"pkg": "package", "proc": "process", "ctrl": "control",
 }
 
-// Glossary governa quais nomes são aceitos: o tamanho mínimo, o que o projeto permite e o que
-// ele proíbe além das abreviações conhecidas.
+// Glossary governs which names are accepted: the minimum length, what the project allows and what
+// it forbids beyond the known abbreviations.
 type Glossary struct {
 	minLength int
 	allowed   words
 	forbidden words
 }
 
-// Adopt define o Glossary: o tamanho mínimo de um nome e as palavras que o projeto acrescenta
-// às permitidas e às proibidas.
+// Adopt sets the Glossary: the minimum length of a name and the words the project adds
+// to the allowed and to the forbidden ones.
 func Adopt(minLength int, allowed, forbidden []string) Glossary {
 	if minLength <= 0 {
 		minLength = DefaultLength
@@ -70,13 +70,13 @@ func Adopt(minLength int, allowed, forbidden []string) Glossary {
 	}
 }
 
-// verdict é o que o Glossary diz de um nome: a palavra recusada e o motivo, ou nada.
+// verdict is what the Glossary says of a name: the refused word and the reason, or nothing.
 type verdict struct {
 	word   string
 	reason string
 }
 
-// judge devolve a primeira objeção a um nome: curto demais, ou com uma palavra abreviada.
+// judge returns the first objection to a name: too short, or with an abbreviated word.
 func (g Glossary) judge(name string) (verdict, bool) {
 	whole := strings.ToLower(name)
 	if g.allowed[whole] {
@@ -88,7 +88,7 @@ func (g Glossary) judge(name string) (verdict, bool) {
 	return g.refuseAny(wordsOf(name))
 }
 
-// refuseAny devolve a objeção à primeira palavra recusada entre as de um nome.
+// refuseAny returns the objection to the first refused word among those of a name.
 func (g Glossary) refuseAny(written []string) (verdict, bool) {
 	if len(written) == 0 {
 		return verdict{}, false
@@ -99,7 +99,7 @@ func (g Glossary) refuseAny(written []string) (verdict, bool) {
 	return g.refuseAny(written[1:])
 }
 
-// refuse devolve a objeção a uma palavra abreviada que o projeto não permitiu.
+// refuse returns the objection to an abbreviated word the project did not allow.
 func (g Glossary) refuse(word string) (verdict, bool) {
 	if g.allowed[word] {
 		return verdict{}, false
@@ -113,7 +113,7 @@ func (g Glossary) refuse(word string) (verdict, bool) {
 	return verdict{}, false
 }
 
-// wordsOf separa um nome nas suas palavras, em minúsculas: orderID => order, id;
+// wordsOf splits a name into its words, in lowercase: orderID => order, id;
 // HTTPServer => http, server; max_len => max, len.
 func wordsOf(name string) []string {
 	var found []string
@@ -125,7 +125,7 @@ func wordsOf(name string) []string {
 	return appendWord(found, runes[start:])
 }
 
-// cut fecha a palavra que termina onde outra começa, e devolve onde a seguinte começa.
+// cut closes the word that ends where another begins, and returns where the next one begins.
 func cut(found []string, runes []rune, start, at int) ([]string, int) {
 	if !startsWord(runes, at) {
 		return found, start
@@ -133,7 +133,7 @@ func cut(found []string, runes []rune, start, at int) ([]string, int) {
 	return appendWord(found, runes[start:at]), at
 }
 
-// appendWord acrescenta a palavra, sem os separadores e em minúsculas, quando sobra algo.
+// appendWord appends the word, without separators and in lowercase, when anything is left.
 func appendWord(found []string, written []rune) []string {
 	word := strings.ToLower(strings.Trim(string(written), "_"))
 	if word == "" {
@@ -142,8 +142,9 @@ func appendWord(found []string, written []rune) []string {
 	return append(found, word)
 }
 
-// startsWord informa se uma palavra começa na posição dada: depois de um separador, em uma
-// maiúscula que segue uma minúscula ou um dígito, ou na última maiúscula de uma sigla (o S de HTTPServer).
+// startsWord reports whether a word begins at the given position: after a separator, at an
+// uppercase letter that follows a lowercase letter or a digit, or at the last uppercase letter
+// of an acronym (the S of HTTPServer).
 func startsWord(runes []rune, at int) bool {
 	previous, current := runes[at-1], runes[at]
 	if previous == '_' {

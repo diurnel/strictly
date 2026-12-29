@@ -1,18 +1,18 @@
-// Package trust julga o axioma demeter/train-wreck: um comportamento não fala com estranhos.
+// Package trust judges the axiom demeter/train-wreck: a Behavior does not talk to Strangers.
 package trust
 
 import "github.com/diurnel/strictly/governance/inspection/anatomy/artifact"
 
-// Axiom identifica o axioma julgado por este pacote.
+// Axiom identifies the axiom this package judges.
 const Axiom = "demeter/train-wreck"
 
-// Boundary é o Aggregate Root que governa até onde um objeto pode navegar em colaboradores.
+// Boundary is the Aggregate Root that governs how far an object may navigate through collaborators.
 type Boundary struct {
 	maxDepth    int
 	allowFluent bool
 }
 
-// Establish define a fronteira de confiança da Lei de Demeter.
+// Establish sets the trust boundary of the Law of Demeter.
 func Establish(maxDepth int, allowFluent bool) Boundary {
 	if maxDepth <= 0 {
 		maxDepth = 1
@@ -23,8 +23,8 @@ func Establish(maxDepth int, allowFluent bool) Boundary {
 	}
 }
 
-// encounter é uma cadeia diante da fronteira: os seus saltos já resolvidos no Project e o que o
-// comportamento que a escreve possui.
+// encounter is a Chain before the Boundary: its Hops already resolved in the Project and what the
+// Behavior that writes it possesses.
 type encounter struct {
 	chain         artifact.Chain
 	hops          artifact.Hops
@@ -33,7 +33,7 @@ type encounter struct {
 	fluentMethods map[string]bool
 }
 
-// depth mede quantos estranhos a cadeia atravessa além de um amigo imediato.
+// depth measures how many Strangers the Chain crosses beyond an immediate friend.
 func (b Boundary) depth(met encounter) int {
 	if met.chain.IsPackageCall {
 		return 0

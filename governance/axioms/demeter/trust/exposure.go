@@ -6,7 +6,7 @@ import (
 	"github.com/diurnel/strictly/governance/inspection/anatomy/artifact"
 )
 
-// Exposure representa o instante em que a carteira é entregue a um estranho.
+// Exposure is the moment the wallet is handed to a Stranger.
 type Exposure struct {
 	Expression string
 	Depth      int
@@ -14,7 +14,7 @@ type Exposure struct {
 	At         artifact.Location
 }
 
-// Guidance retorna a orientação concisa de correção no idioma do domínio.
+// Guidance returns the concise guidance to fix the Exposure, in the language of the domain.
 func (e Exposure) Guidance() string {
 	return fmt.Sprintf(
 		"don't hand your wallet to strangers: '%s' reaches %d hops deep (max %d); ask the immediate friend instead",

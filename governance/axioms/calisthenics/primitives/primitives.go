@@ -1,5 +1,5 @@
-// Package primitives julga o axioma calisthenics/wrap-primitives: a interface pública de um
-// pacote não fala em primitivos crus.
+// Package primitives judges the axiom calisthenics/wrap-primitives: the public interface of a
+// package does not speak in raw primitives.
 package primitives
 
 import (
@@ -8,23 +8,23 @@ import (
 	"github.com/diurnel/strictly/governance/inspection/anatomy/artifact"
 )
 
-// Axiom identifica o axioma julgado por este pacote.
+// Axiom identifies the axiom this package judges.
 const Axiom = "calisthenics/wrap-primitives"
 
-// Breach é um primitivo exposto na interface pública: em um campo ou em um parâmetro.
+// Breach is a primitive exposed in the public interface: in a field or in a parameter.
 type Breach struct {
-	Subject   string // Onde o primitivo aparece (ex: field 'Order.Total')
+	Subject   string // Where the primitive appears (e.g. field 'Order.Total')
 	Primitive string
 	At        artifact.Location
 }
 
-// Guidance retorna a orientação concisa de correção.
+// Guidance returns the concise guidance to fix the Breach.
 func (b Breach) Guidance() string {
 	return fmt.Sprintf("primitive '%s' exposed by %s; wrap it in a type that names the concept", b.Primitive, b.Subject)
 }
 
-// Detect audita os campos exportados dos structs exportados e os parâmetros das funções e dos
-// métodos exportados de um Artifact.
+// Detect audits the exported fields of the exported structs and the parameters of the exported
+// functions and methods of an Artifact.
 func Detect(target *artifact.Artifact) []Breach {
 	if target == nil {
 		return nil
@@ -39,7 +39,7 @@ func Detect(target *artifact.Artifact) []Breach {
 	return found
 }
 
-// exposedFields devolve os campos exportados de um tipo exportado declarados com um primitivo.
+// exposedFields returns the exported fields of an exported type declared with a primitive.
 func exposedFields(spec artifact.TypeSpec) []Breach {
 	if !spec.IsExported {
 		return nil
@@ -59,7 +59,7 @@ func exposedField(owner string, field artifact.FieldSpec) []Breach {
 	return []Breach{{Subject: subject, Primitive: field.Primitive, At: field.At}}
 }
 
-// exposedInputs devolve os parâmetros de um comportamento exportado declarados com um primitivo.
+// exposedInputs returns the parameters of an exported Behavior declared with a primitive.
 func exposedInputs(behavior artifact.Behavior) []Breach {
 	var found []Breach
 	for input := range behavior.ExposedInputs() {

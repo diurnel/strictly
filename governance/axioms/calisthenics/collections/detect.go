@@ -6,9 +6,9 @@ import (
 	"github.com/diurnel/strictly/governance/inspection/anatomy/artifact"
 )
 
-// Detect audita um Artifact contra a Custody: toda manipulação de um campo de coleção deve
-// acontecer no seu tipo dedicado e, no nível restritivo, a coleção direta deve estar isolada.
-// O Project resolve tipos declarados em outros arquivos e pacotes.
+// Detect audits an Artifact against the Custody: every Handling of a Collection field must
+// happen in its dedicated type and, at the strict level, a Direct Collection must stand alone.
+// The Project resolves types declared in other files and packages.
 func Detect(custody Custody, project *artifact.Project, target *artifact.Artifact) []Breach {
 	if project == nil || target == nil {
 		return nil
@@ -41,9 +41,9 @@ func (c Custody) misplacedIn(project *artifact.Project, target *artifact.Artifac
 	return breaches
 }
 
-// relayedBy devolve a quebra de um campo entregue a uma função que o manipula, ela mesma ou
-// outra a quem o repasse. Quem executa a manipulação é quem responde por ela: entregar a
-// coleção a um método do seu lar é permitido.
+// relayedBy returns the breach of a field handed over to a function that handles it, itself or
+// another one it passes the field on to. Whoever performs the Handling answers for it: handing the
+// Collection over to a method of its Home is allowed.
 func (c Custody) relayedBy(
 	project *artifact.Project,
 	target *artifact.Artifact,
@@ -63,7 +63,7 @@ func (c Custody) relayedBy(
 	return []Breach{misplaced(behavior, handling, possession, home).handedTo(offence.Routine)}
 }
 
-// strongestOffence escolhe, entre as manipulações feitas fora do lar da coleção, a mais forte.
+// strongestOffence picks the strongest of the Handlings made outside the Home of the Collection.
 func (c Custody) strongestOffence(relays []artifact.Relay, possession artifact.Possession) (artifact.Relay, bool) {
 	var strongest artifact.Relay
 	for _, relay := range relays {
@@ -72,7 +72,7 @@ func (c Custody) strongestOffence(relays []artifact.Relay, possession artifact.P
 	return strongest, strongest.Kind != ""
 }
 
-// worse devolve a candidata quando ela é uma quebra mais forte do que a atual.
+// worse returns the candidate when it is a stronger breach than the current one.
 func (c Custody) worse(current, candidate artifact.Relay, possession artifact.Possession) artifact.Relay {
 	if c.permits(candidate.Performer, possession) || !candidate.StrongerThan(current) {
 		return current
@@ -80,7 +80,7 @@ func (c Custody) worse(current, candidate artifact.Relay, possession artifact.Po
 	return candidate
 }
 
-// misplacedBy devolve a quebra de uma manipulação, ou nada quando ela é permitida ou não é de coleção.
+// misplacedBy returns the breach of a Handling, or nothing when it is allowed or not on a Collection.
 func (c Custody) misplacedBy(
 	performer artifact.Identity,
 	behavior artifact.Behavior,
@@ -95,7 +95,7 @@ func (c Custody) misplacedBy(
 	return []Breach{misplaced(behavior, handling, possession, home)}
 }
 
-// crowdedIn devolve uma quebra para cada coleção direta que divide a estrutura com outros campos.
+// crowdedIn returns one breach for each Direct Collection that shares its structure with other fields.
 func crowdedIn(project *artifact.Project, target *artifact.Artifact, spec artifact.TypeSpec) []Breach {
 	offenders := slices.DeleteFunc(project.Possessions(target, spec), func(possession artifact.Possession) bool {
 		return !possession.HoldsDirectCollection() || possession.Companions() == 0

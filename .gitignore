@@ -1,14 +1,14 @@
-# Binários compilados
+# Compiled binaries
 /bin/
 /dist/
 /strictly
 /strictly.exe
 
-# Cobertura de testes
+# Test coverage
 coverage.out
 *.test
 
-# IDEs e SO
+# IDEs and OS
 .DS_Store
 .idea/
 .vscode/

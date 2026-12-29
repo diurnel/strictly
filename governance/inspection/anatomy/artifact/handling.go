@@ -6,56 +6,56 @@ import (
 	"strings"
 )
 
-// HandlingKind classifica o que um Behavior faz com uma coleção.
+// HandlingKind classifies what a Behavior does with a Collection.
 type HandlingKind string
 
-// O que um Behavior pode fazer com uma coleção: alterá-la, percorrê-la ou derivar um valor dela.
+// What a Behavior can do with a Collection: change it, walk it or derive a value from it.
 const (
 	HandlingMutation    HandlingKind = "MUTATION"
 	HandlingIteration   HandlingKind = "ITERATION"
 	HandlingAggregation HandlingKind = "AGGREGATION"
 )
 
-// Access identifica um campo alcançado a partir de uma variável de tipo conhecido
-// (ex: c.items => Root Cart, Path [items]). O caminho também pode passar pelo elemento de uma
-// coleção (orders[0].lines) e pelo resultado de um método (repo.Cart().items).
+// Access identifies a field reached from a variable of known type
+// (e.g. c.items => Root Cart, Path [items]). The path may also go through the element of a
+// Collection (orders[0].lines) and through the result of a method (repo.Cart().items).
 type Access struct {
 	Root Reference
 	Path Path
-	Via  Reference // Tipo para o qual o valor é convertido (byPrice(c.items)); zero quando não há conversão
+	Via  Reference // Type the value is converted to (byPrice(c.items)); zero when there is no conversion
 }
 
-// Converted devolve o Access do valor convertido para o tipo nomeado (ex: byPrice(c.items)). Como
-// a sintaxe é a mesma de uma chamada, o Project decide se o nome é de um tipo ou de uma função.
+// Converted returns the Access of the value converted to the named type (e.g. byPrice(c.items)). As
+// the syntax is the same as a call's, the Project decides whether the name is a type's or a function's.
 func (a Access) Converted(target Reference) Access {
 	a.Via = target
 	return a
 }
 
-// IsTraceable informa se o Access parte de algo que leva a um tipo declarado.
+// IsTraceable reports whether the Access starts from something that leads to a declared type.
 func (a Access) IsTraceable() bool {
 	return a.Root.IsTraceable()
 }
 
-// asCall devolve o Access do que T(x) devolve quando T é o nome de uma função, e não de um tipo.
+// asCall returns the Access of what T(x) returns when T is the name of a function, not of a type.
 func (a Access) asCall() Access {
 	return Access{Root: Result(a.Via.Qualifier, a.Via.Name)}
 }
 
-// IsConverted informa se o Access é o de um valor convertido para outro tipo.
+// IsConverted reports whether the Access is that of a value converted to another type.
 func (a Access) IsConverted() bool {
 	return a.Via.IsNamed()
 }
 
-// unconverted devolve o Access do valor antes da conversão.
+// unconverted returns the Access of the value before the conversion.
 func (a Access) unconverted() Access {
 	a.Via = Reference{}
 	return a
 }
 
-// Passing devolve o Access do resultado de uma função chamada com valores dos tipos dados,
-// quando a chamada não escreve os tipos passados: deles o Project deduz os parâmetros de tipo de
-// uma função genérica. Qualquer outro Access volta como veio.
+// Passing returns the Access of the result of a function called with values of the given types,
+// when the call does not write the types passed: from them the Project infers the type parameters of
+// a generic function. Any other Access comes back as it came.
 func (a Access) Passing(given ...Reference) Access {
 	if len(a.Path) > 0 || a.Root.Shape != ShapeResult || a.Root.isInstance() {
 		return a
@@ -64,12 +64,12 @@ func (a Access) Passing(given ...Reference) Access {
 	return a
 }
 
-// Reaching devolve um novo Access um campo mais fundo, sem alterar o original.
+// Reaching returns a new Access one field deeper, without changing the original.
 func (a Access) Reaching(field string) Access {
 	return a.onward().stepping(field)
 }
 
-// Element devolve o Access de um elemento da coleção apontada por este.
+// Element returns the Access of an element of the Collection this one points to.
 func (a Access) Element() Access {
 	return a.onward().element()
 }
@@ -81,8 +81,8 @@ func (a Access) element() Access {
 	return a.stepping(elementStep)
 }
 
-// Leading devolve o Access do que a primeira variável de um range recebe: o elemento,
-// quando se percorre um iterador de um valor por vez; nada rastreável, em qualquer outro caso.
+// Leading returns the Access of what the first variable of a range receives: the element,
+// when walking an iterator of one value at a time; nothing traceable, in any other case.
 func (a Access) Leading() Access {
 	return a.onward().leading()
 }
@@ -94,8 +94,8 @@ func (a Access) leading() Access {
 	return a.stepping(leadingStep)
 }
 
-// Invoking devolve o Access do que o valor apontado devolve quando é chamado: o valor é uma
-// função, de um tipo função escrito no código (load(), loaders["db"](), makeLoader(r)()).
+// Invoking returns the Access of what the value pointed to returns when it is called: the value is a
+// function, of a function type written in the code (load(), loaders["db"](), makeLoader(r)()).
 func (a Access) Invoking() Access {
 	return a.onward().invoking()
 }
@@ -107,8 +107,8 @@ func (a Access) invoking() Access {
 	return a.stepping(callSuffix)
 }
 
-// onward devolve o Access de onde partem os passos seguintes: depois de uma conversão
-// (byPrice(c.items).Swap), o valor é do tipo convertido, lido como o resultado de T(x).
+// onward returns the Access the next steps start from: after a conversion
+// (byPrice(c.items).Swap), the value is of the converted type, read as the result of T(x).
 func (a Access) onward() Access {
 	if a.IsConverted() {
 		return a.asCall()
@@ -116,13 +116,13 @@ func (a Access) onward() Access {
 	return a
 }
 
-// stepping devolve um novo Access um passo mais fundo, sem alterar o original.
+// stepping returns a new Access one step deeper, without changing the original.
 func (a Access) stepping(step string) Access {
 	return Access{Root: a.Root, Path: a.Path.Through(step)}
 }
 
-// IsSubject informa se o Access pode ser o alvo de uma manipulação de coleção: um campo,
-// uma variável de pacote ou o resultado de uma chamada, que pode entregar um dos dois.
+// IsSubject reports whether the Access can be the target of a Handling: a field,
+// a package variable or the result of a call, which may deliver either of them.
 func (a Access) IsSubject() bool {
 	if len(a.Path) == 0 {
 		return a.Root.Shape == ShapeVariable || a.Root.Shape == ShapeResult
@@ -130,49 +130,49 @@ func (a Access) IsSubject() bool {
 	return a.Path.endsAtField() || a.Path.endsAtCall()
 }
 
-// function devolve a função de pacote cujo resultado é o próprio Access, sem nenhum passo além.
+// function returns the package function whose result is the Access itself, with no step beyond.
 func (a Access) function() (Reference, bool) {
 	return a.Root, len(a.Path) == 0 && a.Root.Shape == ShapeResult
 }
 
-// Steps percorre os passos do caminho, do primeiro ao último.
+// Steps walks the steps of the path, from first to last.
 func (a Access) Steps() iter.Seq[string] {
 	return a.Path.all()
 }
 
-// Calling devolve o Access do resultado de um método chamado no valor apontado por este.
+// Calling returns the Access of the result of a method called on the value this one points to.
 func (a Access) Calling(method string) Access {
 	return a.onward().stepping(method + callSuffix)
 }
 
-// beforeCall separa o Access de uma chamada de método em quem a recebe e o nome do método.
+// beforeCall splits the Access of a method call into its receiver and the name of the method.
 func (a Access) beforeCall() (Path, string, bool) {
 	return a.Path.beforeCall()
 }
 
-// ReachesField informa se o Access termina em um campo, e não na variável raiz,
-// em um elemento ou no resultado de um método.
+// ReachesField reports whether the Access ends at a field, and not at the root variable,
+// at an element or at the result of a method.
 func (a Access) ReachesField() bool {
 	return a.Path.endsAtField()
 }
 
-// Matches informa se dois Access apontam para o mesmo campo.
+// Matches reports whether two Accesses point to the same field.
 func (a Access) Matches(other Access) bool {
 	return a.Root == other.Root && a.Via == other.Via && a.Path.Equals(other.Path)
 }
 
-// Passos de um Path que não são nomes de campo. Nenhum deles é um identificador válido.
+// Steps of a Path that are not field names. None of them is a valid identifier.
 const (
-	elementStep = "[]"  // O elemento de uma coleção
-	leadingStep = "[<]" // O que a primeira variável de um range recebe
-	callSuffix  = "()"  // O resultado de um método (ex: "Cart()")
+	elementStep = "[]"  // The element of a Collection
+	leadingStep = "[<]" // What the first variable of a range receives
+	callSuffix  = "()"  // The result of a method (e.g. "Cart()")
 )
 
-// Path é a sequência de passos percorrida a partir da variável raiz de um Access:
-// nomes de campo, elementos de coleção e resultados de método.
+// Path is the sequence of steps walked from the root variable of an Access:
+// field names, Collection elements and method results.
 type Path []string
 
-// beforeCall separa o caminho do seu último passo quando ele é o resultado de um método:
+// beforeCall splits the path from its last step when that step is the result of a method:
 // [cart, Sort()] => [cart], "Sort".
 func (p Path) beforeCall() (Path, string, bool) {
 	if len(p) == 0 {
@@ -182,7 +182,7 @@ func (p Path) beforeCall() (Path, string, bool) {
 	return p[:len(p)-1], method, isCall
 }
 
-// endsAtField informa se o último passo do caminho é um campo.
+// endsAtField reports whether the last step of the path is a field.
 func (p Path) endsAtField() bool {
 	if len(p) == 0 {
 		return false
@@ -191,72 +191,72 @@ func (p Path) endsAtField() bool {
 	return last != elementStep && last != leadingStep && !strings.HasSuffix(last, callSuffix)
 }
 
-// endsAtCall informa se o último passo do caminho é o resultado de um método.
+// endsAtCall reports whether the last step of the path is the result of a method.
 func (p Path) endsAtCall() bool {
 	_, _, isCall := p.beforeCall()
 	return isCall
 }
 
-// all percorre os passos na ordem em que são dados.
+// all walks the steps in the order they are given.
 func (p Path) all() iter.Seq[string] {
 	return slices.Values(p)
 }
 
-// Through devolve um novo Path um campo mais fundo, sem alterar o original.
+// Through returns a new Path one field deeper, without changing the original.
 func (p Path) Through(field string) Path {
 	deeper := make(Path, 0, len(p)+1)
 	deeper = append(deeper, p...)
 	return append(deeper, field)
 }
 
-// Equals informa se os dois caminhos passam pelos mesmos campos, na mesma ordem.
+// Equals reports whether the two paths go through the same fields, in the same order.
 func (p Path) Equals(other Path) bool {
 	return slices.Equal(p, other)
 }
 
-// Handling é uma operação típica de coleção (mutação, iteração ou agregação)
-// aplicada a um campo dentro de um Behavior.
+// Handling is a typical Collection operation (mutation, iteration or aggregation)
+// applied to a field inside a Behavior.
 type Handling struct {
 	Kind    HandlingKind
 	Subject Access
 	At      Location
 }
 
-// ranking ordena naturezas de manipulação da mais forte para a mais fraca.
+// ranking orders Handling kinds from the strongest to the weakest.
 type ranking []HandlingKind
 
-// strength é a ordem de força das manipulações: alterar pesa mais do que percorrer,
-// que pesa mais do que derivar um valor.
+// strength is the order of strength of the Handlings: changing weighs more than walking,
+// which weighs more than deriving a value.
 var strength = ranking{HandlingMutation, HandlingIteration, HandlingAggregation}
 
-// among devolve, em ordem de força e sem repetição, as naturezas que passam no filtro.
+// among returns, in order of strength and without repetition, the kinds that pass the filter.
 func (r ranking) among(applied func(HandlingKind) bool) []HandlingKind {
 	return slices.DeleteFunc(slices.Clone(r), func(kind HandlingKind) bool { return !applied(kind) })
 }
 
-// outranks informa se a primeira natureza é mais forte do que a segunda.
+// outranks reports whether the first kind is stronger than the second.
 func (r ranking) outranks(first, second HandlingKind) bool {
 	return slices.Index(r, first) < slices.Index(r, second)
 }
 
-// ReceiverPosition é a posição do receiver de um método entre os seus parâmetros: um valor
-// convertido a quem o método é chamado (byPrice(c.items).Swap(0, 1)) é entregue nessa posição.
+// ReceiverPosition is the position of the receiver of a method among its parameters: a converted
+// value the method is called on (byPrice(c.items).Swap(0, 1)) is handed over at this position.
 const ReceiverPosition = -1
 
-// Intake é uma manipulação que um Behavior aplica ao próprio parâmetro, e não a um campo
-// (ex: func sortItems(items []Item) { sort.Slice(items, ...) } muta o parâmetro 0).
+// Intake is a Handling that a Behavior applies to its own parameter, and not to a field
+// (e.g. func sortItems(items []Item) { sort.Slice(items, ...) } mutates parameter 0).
 type Intake struct {
-	Position int // Posição do parâmetro, sem contar o receiver; ReceiverPosition para o receiver
+	Position int // Position of the parameter, not counting the receiver; ReceiverPosition for the receiver
 	Kind     HandlingKind
-	Via      Reference // Tipo para o qual o parâmetro foi convertido antes (sort.Sort(byPrice(items))); zero quando não há
+	Via      Reference // Type the parameter was converted to first (sort.Sort(byPrice(items))); zero when there is none
 }
 
-// Intakes são as manipulações que um Behavior aplica aos seus parâmetros.
+// Intakes are the Handlings a Behavior applies to its parameters.
 type Intakes []Intake
 
-// At devolve as naturezas de manipulação aplicadas ao parâmetro da posição dada, sem repetição
-// e da mais forte para a mais fraca. Uma manipulação feita depois de uma conversão só conta
-// quando a conversão é aceita.
+// At returns the Handling kinds applied to the parameter at the given position, without repetition
+// and from the strongest to the weakest. A Handling made after a conversion counts only
+// when the conversion is accepted.
 func (i Intakes) At(position int, accepted func(Reference) bool) []HandlingKind {
 	return strength.among(func(kind HandlingKind) bool {
 		return slices.ContainsFunc(i, func(intake Intake) bool {
@@ -265,88 +265,88 @@ func (i Intakes) At(position int, accepted func(Reference) bool) []HandlingKind 
 	})
 }
 
-// StrongerThan informa se uma natureza de manipulação é mais forte do que outra;
-// qualquer natureza é mais forte do que nenhuma.
+// StrongerThan reports whether a Handling kind is stronger than another;
+// any kind is stronger than none.
 func (k HandlingKind) StrongerThan(other HandlingKind) bool {
 	return other == "" || strength.outranks(k, other)
 }
 
-// Forward é um parâmetro que um Behavior repassa como argumento a outra função
-// (ex: func relay(items []Item) { order(items) } repassa o parâmetro 0 à posição 0 de order).
+// Forward is a parameter that a Behavior passes on as an argument to another function
+// (e.g. func relay(items []Item) { order(items) } passes parameter 0 on to position 0 of order).
 type Forward struct {
-	Position int       // Posição do parâmetro repassado, sem contar o receiver; ReceiverPosition para o receiver
-	Through  Access    // A chamada que o recebe, como o Access do seu resultado
-	To       int       // Posição do argumento na chamada; ReceiverPosition quando é o valor a quem o método é chamado
-	Via      Reference // Tipo para o qual o parâmetro foi convertido antes de repassado; zero quando não há
+	Position int       // Position of the parameter passed on, not counting the receiver; ReceiverPosition for the receiver
+	Through  Access    // The call that receives it, as the Access of its result
+	To       int       // Position of the argument in the call; ReceiverPosition when it is the value the method is called on
+	Via      Reference // Type the parameter was converted to before it was passed on; zero when there is none
 }
 
-// Forwards são os parâmetros que um Behavior repassa a outras funções.
+// Forwards are the parameters a Behavior passes on to other functions.
 type Forwards []Forward
 
-// From percorre os repasses do parâmetro da posição dada.
+// From walks the Forwards of the parameter at the given position.
 func (f Forwards) From(position int) iter.Seq[Forward] {
 	return slices.Values(slices.DeleteFunc(slices.Clone(f), func(forward Forward) bool {
 		return forward.Position != position
 	}))
 }
 
-// Handover é um campo entregue como argumento a outra função ou método
-// (ex: sortItems(c.items) => Subject Cart.items, Through sortItems(), Position 0).
+// Handover is a field handed over as an argument to another function or method
+// (e.g. sortItems(c.items) => Subject Cart.items, Through sortItems(), Position 0).
 type Handover struct {
-	Subject  Access // O campo entregue
-	Through  Access // A chamada que o recebe, como o Access do seu resultado
-	Position int    // Posição do argumento na chamada; ReceiverPosition quando é o valor a quem o método é chamado
+	Subject  Access // The field handed over
+	Through  Access // The call that receives it, as the Access of its result
+	Position int    // Position of the argument in the call; ReceiverPosition when it is the value the method is called on
 	At       Location
 }
 
-// Handovers são os campos que um Behavior entrega a outras funções.
+// Handovers are the fields a Behavior hands over to other functions.
 type Handovers []Handover
 
-// All percorre as entregas na ordem em que aparecem no código.
+// All walks the Handovers in the order they appear in the code.
 func (h Handovers) All() iter.Seq[Handover] {
 	return slices.Values(h)
 }
 
-// Handlings são as manipulações de coleção encontradas em um Behavior.
+// Handlings are the Collection Handlings found in a Behavior.
 type Handlings []Handling
 
-// All percorre as manipulações na ordem em que aparecem no código.
+// All walks the Handlings in the order they appear in the code.
 func (h Handlings) All() iter.Seq[Handling] {
 	return slices.Values(h)
 }
 
-// Traffic é o que um Behavior faz com coleções: as manipulações que aplica a campos, os campos que
-// entrega a outras funções, o que faz com os próprios parâmetros e o que devolve como está.
+// Traffic is what a Behavior does with Collections: the Handlings it applies to fields, the fields it
+// hands over to other functions, what it does with its own parameters and what it returns as it is.
 type Traffic struct {
 	Handlings Handlings
 	Handovers Handovers
-	Intakes   Intakes  // Manipulações aplicadas aos próprios parâmetros
-	Forwards  Forwards // Parâmetros repassados como argumento a outras funções
-	Yields    Access   // Campo ou variável de pacote devolvido como está; zero quando não há
+	Intakes   Intakes  // Handlings applied to its own parameters
+	Forwards  Forwards // Parameters passed on as an argument to other functions
+	Yields    Access   // Field or package variable returned as it is; zero when there is none
 }
 
-// isIdle informa se o comportamento não manipula nem entrega campo algum.
+// isIdle reports whether the Behavior neither handles nor hands over any field.
 func (t Traffic) isIdle() bool {
 	return len(t.Handlings)+len(t.Handovers) == 0
 }
 
-// allHandlings percorre as manipulações na ordem em que aparecem no código.
+// allHandlings walks the Handlings in the order they appear in the code.
 func (t Traffic) allHandlings() iter.Seq[Handling] {
 	return t.Handlings.All()
 }
 
-// allHandovers percorre as entregas na ordem em que aparecem no código.
+// allHandovers walks the Handovers in the order they appear in the code.
 func (t Traffic) allHandovers() iter.Seq[Handover] {
 	return t.Handovers.All()
 }
 
-// handles devolve as manipulações que o comportamento aplica ao parâmetro da posição dada, sem
-// as feitas depois de uma conversão que não é aceita.
+// handles returns the Handlings the Behavior applies to the parameter at the given position, without
+// those made after a conversion that is not accepted.
 func (t Traffic) handles(position int, accepted func(Reference) bool) []HandlingKind {
 	return t.Intakes.At(position, accepted)
 }
 
-// passesOn percorre os repasses que o comportamento faz do parâmetro da posição dada.
+// passesOn walks the Forwards the Behavior makes of the parameter at the given position.
 func (t Traffic) passesOn(position int) iter.Seq[Forward] {
 	return t.Forwards.From(position)
 }

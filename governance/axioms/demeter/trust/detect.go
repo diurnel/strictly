@@ -2,9 +2,10 @@ package trust
 
 import "github.com/diurnel/strictly/governance/inspection/anatomy/artifact"
 
-// Detect executa a auditoria da Lei de Demeter sobre um Artifact.
-// O Project resolve a quem cada salto de uma cadeia é feito, e o tipo dono de cada método, que
-// pode estar declarado em outro arquivo do pacote. Sem Project, apenas o próprio Artifact é consultado.
+// Detect runs the Law of Demeter audit over an Artifact.
+// The Project resolves whom each Hop of a Chain is made to, and the owner type of each method,
+// which may be declared in another file of the package. Without a Project, only the Artifact
+// itself is consulted.
 func Detect(boundary Boundary, project *artifact.Project, target *artifact.Artifact) []Exposure {
 	if target == nil {
 		return nil
@@ -33,7 +34,7 @@ func Detect(boundary Boundary, project *artifact.Project, target *artifact.Artif
 	return exposures
 }
 
-// exposedBy devolve a exposição de uma cadeia que atravessa a fronteira, ou nada quando ela a respeita.
+// exposedBy returns the Exposure of a Chain that crosses the Boundary, or nothing when it keeps within it.
 func (b Boundary) exposedBy(met encounter) []Exposure {
 	depth := b.depth(met)
 	if depth <= b.maxDepth {

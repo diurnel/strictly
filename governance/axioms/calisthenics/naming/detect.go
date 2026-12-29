@@ -6,16 +6,16 @@ import (
 	"github.com/diurnel/strictly/governance/inspection/anatomy/artifact"
 )
 
-// Breach é um nome declarado que o Glossary recusa.
+// Breach is a declared name that the Glossary refuses.
 type Breach struct {
-	Kind   string // type, field, function ou parameter
+	Kind   string // type, field, function or parameter
 	Name   string
 	Word   string
 	Reason string
 	At     artifact.Location
 }
 
-// Guidance retorna a orientação concisa de correção.
+// Guidance returns the concise guidance to fix the Breach.
 func (b Breach) Guidance() string {
 	if b.Word == b.Name {
 		return fmt.Sprintf("%s '%s' %s; write the word in full", b.Kind, b.Name, b.Reason)
@@ -23,10 +23,10 @@ func (b Breach) Guidance() string {
 	return fmt.Sprintf("%s '%s': '%s' %s; write the word in full", b.Kind, b.Name, b.Word, b.Reason)
 }
 
-// findings acumula as quebras de um Artifact.
+// findings accumulates the breaches of an Artifact.
 type findings []Breach
 
-// name julga um nome declarado. Um nome vazio ou em branco (`_`) não nomeia nada.
+// name judges a declared name. An empty or blank (`_`) name names nothing.
 func (f *findings) name(glossary Glossary, kind, name string, at artifact.Location) {
 	if name == "" || name == "_" {
 		return
@@ -38,8 +38,8 @@ func (f *findings) name(glossary Glossary, kind, name string, at artifact.Locati
 	*f = append(*f, Breach{Kind: kind, Name: name, Word: objection.word, Reason: objection.reason, At: at})
 }
 
-// Detect audita os nomes que um Artifact declara: tipos, campos, funções, métodos e parâmetros.
-// O receiver de um método e as variáveis locais ficam de fora.
+// Detect audits the names an Artifact declares: types, fields, functions, methods and parameters.
+// The receiver of a method and local variables are left out.
 func Detect(glossary Glossary, target *artifact.Artifact) []Breach {
 	if target == nil {
 		return nil
@@ -61,8 +61,8 @@ func (f *findings) typeNames(glossary Glossary, spec artifact.TypeSpec) {
 	}
 }
 
-// fieldName julga o nome de um campo; um campo embutido leva o nome do seu tipo, julgado onde
-// o tipo é declarado.
+// fieldName judges the name of a field; an embedded field takes the name of its type, judged where
+// the type is declared.
 func (f *findings) fieldName(glossary Glossary, field artifact.FieldSpec) {
 	if field.Kind.IsEmbedded() {
 		return
@@ -77,8 +77,8 @@ func (f *findings) behaviorNames(glossary Glossary, written *artifact.Artifact, 
 	}
 }
 
-// parameterName julga o nome de um parâmetro, a menos que seja o nome que o Go consagrou para
-// o seu tipo.
+// parameterName judges the name of a parameter, unless it is the name Go established for
+// its type.
 func (f *findings) parameterName(glossary Glossary, written *artifact.Artifact, input artifact.Input) {
 	if isIdiom(written, input) {
 		return
@@ -86,8 +86,8 @@ func (f *findings) parameterName(glossary Glossary, written *artifact.Artifact, 
 	f.name(glossary, "parameter", input.Name, input.At)
 }
 
-// idioms são os nomes curtos que o Go consagrou para o parâmetro de alguns tipos da biblioteca
-// padrão: lidos no código de toda a comunidade, eles dizem o que o parâmetro guarda.
+// idioms are the short names Go established for the parameter of some types of the standard
+// library: read in the code of the whole community, they tell what the parameter holds.
 var idioms = map[artifact.Identity]string{
 	{Package: "testing", Name: "T"}:               "t",
 	{Package: "testing", Name: "B"}:               "b",
@@ -100,7 +100,7 @@ var idioms = map[artifact.Identity]string{
 	{Package: "io", Name: "Writer"}:               "w",
 }
 
-// isIdiom informa se o parâmetro tem o nome que o Go consagrou para o seu tipo.
+// isIdiom reports whether the parameter has the name Go established for its type.
 func isIdiom(written *artifact.Artifact, input artifact.Input) bool {
 	origin, found := written.Origin(input.Type)
 	return found && idioms[origin] == input.Name

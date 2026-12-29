@@ -1,4 +1,4 @@
-// Package branching julga o axioma calisthenics/no-else: nenhum ramo else.
+// Package branching judges the axiom calisthenics/no-else: no else branch.
 package branching
 
 import (
@@ -7,13 +7,13 @@ import (
 	"github.com/diurnel/strictly/governance/inspection/anatomy/artifact"
 )
 
-// Breach representa o uso de uma ramificação else onde uma cláusula de guarda deveria existir.
+// Breach is an else branch where a guard clause should be.
 type Breach struct {
 	Behavior string
 	At       artifact.Location
 }
 
-// Guidance retorna a orientação concisa de correção.
+// Guidance returns the concise guidance to fix the Breach.
 func (b Breach) Guidance() string {
 	return fmt.Sprintf(
 		"avoid 'else' in '%s': handle edge cases upfront with an early return (guard clause)",

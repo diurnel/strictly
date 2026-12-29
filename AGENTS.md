@@ -14,7 +14,7 @@ Use the single-context layout. See `docs/agents/domain.md`.
 
 ### Code rules
 
-- **English.** Code, comments, documentation and commit messages are written in English. Issue #12 translates the old Portuguese comments.
+- **English.** Code, comments, documentation and commit messages are written in English.
 - **Tests.** Every acceptance criterion of the linked issue has a test. So does every new branch of behaviour the change adds, such as a fallback or a widening of what is audited.
 - **Errors.** An error is returned or reported. It is discarded only when the failure itself means something, and a comment beside the discard says what, as `auditedAt` does for a target that did not exist then. A change that widens or narrows what is audited fails or reports; it never loses information silently.
 - **Owner types.** A value changes through the type that owns it. Git runs through `worktree`. A value of another type is not written two levels deep: write `count(root, path, found)`, not `found.At.Path = ...`.

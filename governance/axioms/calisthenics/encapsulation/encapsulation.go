@@ -1,5 +1,5 @@
-// Package encapsulation julga o axioma calisthenics/no-getters-setters: um tipo não entrega nem
-// recebe os seus campos por métodos de acesso.
+// Package encapsulation judges the axiom calisthenics/no-getters-setters: a type neither hands out
+// nor takes in its fields through accessor methods.
 package encapsulation
 
 import (
@@ -8,10 +8,10 @@ import (
 	"github.com/diurnel/strictly/governance/inspection/anatomy/artifact"
 )
 
-// Axiom identifica o axioma julgado por este pacote.
+// Axiom identifies the axiom this package judges.
 const Axiom = "calisthenics/no-getters-setters"
 
-// Breach é um método cujo corpo inteiro devolve ou grava um campo do seu dono.
+// Breach is a method whose whole body returns or writes a field of its owner.
 type Breach struct {
 	Kind   artifact.AccessorKind
 	Owner  string
@@ -20,7 +20,7 @@ type Breach struct {
 	At     artifact.Location
 }
 
-// Guidance retorna a orientação concisa de correção.
+// Guidance returns the concise guidance to fix the Breach.
 func (b Breach) Guidance() string {
 	if b.Kind == artifact.AccessorSetter {
 		return fmt.Sprintf(
@@ -34,8 +34,8 @@ func (b Breach) Guidance() string {
 	)
 }
 
-// Detect audita os métodos de um Artifact. O Project diz quais nomes são campos do dono de cada
-// método, que pode estar declarado em outro arquivo do pacote.
+// Detect audits the methods of an Artifact. The Project tells which names are fields of the
+// owner of each method, which may be declared in another file of the package.
 func Detect(project *artifact.Project, target *artifact.Artifact) []Breach {
 	if target == nil {
 		return nil
@@ -50,7 +50,7 @@ func Detect(project *artifact.Project, target *artifact.Artifact) []Breach {
 	return found
 }
 
-// judge devolve a quebra de um método de acesso a um campo do próprio dono.
+// judge returns the breach of a method that accesses a field of its own owner.
 func judge(owned map[string]bool, behavior artifact.Behavior) []Breach {
 	accessor, accesses := behavior.Accesses(owned)
 	if !accesses {

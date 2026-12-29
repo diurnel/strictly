@@ -6,25 +6,25 @@ import (
 	"github.com/diurnel/strictly/governance/inspection/anatomy/artifact"
 )
 
-// Axiom identifica o axioma julgado por este pacote.
+// Axiom identifies the axiom this package judges.
 const Axiom = "calisthenics/first-class-collections"
 
-// Níveis de rigor do axioma: o padrão julga quem manipula a coleção;
-// o restritivo também exige que a coleção direta esteja sozinha na sua estrutura.
+// Levels of strictness of the axiom: the default judges who handles the Collection;
+// the strict one also requires a Direct Collection to be alone in its structure.
 const (
 	LevelDefault     = "default"
 	LevelRestrictive = "restrictive"
 )
 
-// Custody é o Aggregate Root que governa quem pode manipular uma coleção
-// e se ela pode dividir uma estrutura com outros campos.
+// Custody is the Aggregate Root that governs who may handle a Collection
+// and whether it may share a structure with other fields.
 type Custody struct {
 	isolated  bool
 	entrusted map[artifact.Identity]bool
 }
 
-// Establish define a custódia no nível pedido. Os tipos dedicados são estruturas com campos
-// auxiliares que o projeto aceita como lar das suas coleções diretas.
+// Establish sets the Custody at the level asked for. The dedicated types are structures with auxiliary
+// fields that the project accepts as the Home of their Direct Collections.
 func Establish(level string, dedicated []artifact.Identity) (Custody, error) {
 	if level != "" && level != LevelDefault && level != LevelRestrictive {
 		return Custody{}, fmt.Errorf(
@@ -38,14 +38,14 @@ func Establish(level string, dedicated []artifact.Identity) (Custody, error) {
 	return Custody{isolated: level == LevelRestrictive, entrusted: entrusted}, nil
 }
 
-// homeOf devolve o único tipo autorizado a manipular a coleção do campo, se houver.
+// homeOf returns the one type allowed to handle the Collection of the field, if there is one.
 func (c Custody) homeOf(possession artifact.Possession) (artifact.Identity, bool) {
 	if !possession.HoldsDirectCollection() {
 		return possession.CollectionType(), true
 	}
 	owner := possession.OwnerType()
 	if !possession.IsOwned() {
-		// Uma coleção direta em variável de pacote não pertence a tipo algum.
+		// A Direct Collection in a package-level variable belongs to no type.
 		return artifact.Identity{}, false
 	}
 	if possession.Companions() == 0 || c.entrusted[owner] {
@@ -54,7 +54,7 @@ func (c Custody) homeOf(possession artifact.Possession) (artifact.Identity, bool
 	return artifact.Identity{}, false
 }
 
-// permits verifica se o comportamento pertence ao lar da coleção.
+// permits reports whether the Behavior belongs to the Home of the Collection.
 func (c Custody) permits(performer artifact.Identity, possession artifact.Possession) bool {
 	home, exists := c.homeOf(possession)
 	return exists && performer.Name != "" && performer == home

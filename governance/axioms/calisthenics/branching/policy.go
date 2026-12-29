@@ -1,14 +1,14 @@
 package branching
 
-// Axiom identifica o axioma julgado por este pacote.
+// Axiom identifies the axiom this package judges.
 const Axiom = "calisthenics/no-else"
 
-// Policy governa o uso de cláusulas de guarda em vez de ramificações else.
+// Policy governs the use of guard clauses instead of else branches.
 type Policy struct {
 	forbidElse bool
 }
 
-// GuardClausesOnly ativa a proibição de ramos else.
+// GuardClausesOnly turns on the ban on else branches.
 func GuardClausesOnly() Policy {
 	return Policy{forbidElse: true}
 }
