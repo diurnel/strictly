@@ -161,7 +161,7 @@ More detail:
 
 - `BOOTSTRAP.md`: architecture and the agreed behavior of the audit.
 - `GLOSSARY.md`: the vocabulary of the project.
-- `HANDOFF.md`: what is done and what is left.
+- [GitHub issues](https://github.com/diurnel/strictly/issues): the work left and the decisions still open.
 - `AGENTS.md`: the rules for whoever changes the code, human or agent.
 - `knowledge/`: the specification of each axiom.
 

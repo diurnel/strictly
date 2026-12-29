@@ -14,7 +14,23 @@ Use the single-context layout. See `docs/agents/domain.md`.
 
 ### Commit messages
 
-Write all commit messages in English, following the `git-commit-message` skill.
+Write commit messages in English:
+
+- Subject: imperative, capitalized, no trailing period, about 50 characters and never over 60. It completes "If applied, this commit will …".
+- A blank line, then a body when needed: why and what, not how. Wrap at 72 characters, with blank lines between paragraphs.
+- Bullets start with `- `; continuation lines indent two spaces and keep the 72-character margin.
+
+```
+Track pending work in GitHub issues
+
+HANDOFF.md repeated what README.md, BOOTSTRAP.md and GLOSSARY.md
+already say, and listed pending work that now lives in issues, where
+it has status, dependencies and a close.
+
+- Remove HANDOFF.md
+- Point AGENTS.md, README.md and BOOTSTRAP.md to the GitHub issues for
+  the work left, with #2 mapping the self-audit
+```
 
 ### Before committing
 
@@ -49,7 +65,7 @@ Every change ends with a review of the documentation, before the commit. Read ea
 | A domain term: added, renamed or given a new meaning | `GLOSSARY.md` |
 | The CLI, the exit codes, `.strictly.yaml` or how an audit behaves | `BOOTSTRAP.md` (section 3), `README.md` and the usage text in `cmd/strictly/main.go` |
 | Packages, their layout or their dependencies | `.junie/guidelines.md`, `BOOTSTRAP.md` (section 2) and `.agents/skills/` |
-| What is done and what is left | `HANDOFF.md` and `BOOTSTRAP.md` (section 4) |
-| The checks, the linters, the hooks, the CI workflow or the Makefile | This file, `README.md` (Development), `HANDOFF.md` (section 1), `.junie/guidelines.md` (section 5) and `.agents/skills/strictly-dogfood/SKILL.md` |
+| What is done and what is left | The matching GitHub issue and its map (#2 for the self-audit), updated or closed, and `BOOTSTRAP.md` (section 4) |
+| The checks, the linters, the hooks, the CI workflow or the Makefile | This file, `README.md` (Development), `.junie/guidelines.md` (section 5) and `.agents/skills/strictly-dogfood/SKILL.md` |
 
 A specification states only what the audit does. A behavior that is planned but not implemented is written as not implemented, never as a rule or a parameter.
