@@ -12,9 +12,16 @@ Unlabelled issues need triage; other states use the configured GitHub labels. Se
 
 Use the single-context layout. See `docs/agents/domain.md`.
 
+### Code rules
+
+- **English.** Code, comments, documentation and commit messages are written in English. Issue #12 translates the old Portuguese comments.
+- **Tests.** Every acceptance criterion of the linked issue has a test. So does every new branch of behaviour the change adds, such as a fallback or a widening of what is audited.
+- **Errors.** An error is returned or reported. It is discarded only when the failure itself means something, and a comment beside the discard says what, as `auditedAt` does for a target that did not exist then. A change that widens or narrows what is audited fails or reports; it never loses information silently.
+- **Owner types.** A value changes through the type that owns it. Git runs through `worktree`. A value of another type is not written two levels deep: write `count(root, path, found)`, not `found.At.Path = ...`.
+
 ### Commit messages
 
-Write commit messages in English:
+Write commit messages in this format:
 
 - Subject: imperative, capitalized, no trailing period, about 50 characters and never over 60. It completes "If applied, this commit will …".
 - A blank line, then a body when needed: why and what, not how. Wrap at 72 characters, with blank lines between paragraphs.
@@ -31,6 +38,14 @@ it has status, dependencies and a close.
 - Point AGENTS.md, README.md and BOOTSTRAP.md to the GitHub issues for
   the work left, with #2 mapping the self-audit
 ```
+
+### Pull requests
+
+Work reaches `main` through a pull request:
+
+- It links its issue with `Closes #N` and fills in `.github/pull_request_template.md`.
+- It is merged by squash, so its commits need not be tidy.
+- Update a branch by rebasing it onto `main`, never by merging `main` into it.
 
 ### Before committing
 
