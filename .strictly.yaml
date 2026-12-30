@@ -10,3 +10,6 @@ axioms:
   calisthenics/small-entities:
     enabled: true
     severity: error
+  calisthenics/wrap-primitives:
+    enabled: true
+    severity: error

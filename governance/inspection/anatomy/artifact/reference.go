@@ -25,10 +25,25 @@ const (
 // type is the one pointed to (VARIABLE).
 type Reference struct {
 	Shape     Shape
-	Qualifier string // Local name of the imported package; empty when it is from the package itself
+	Qualifier Qualifier // Local name of the imported package; empty when it is from the package itself
 	Name      string
 	Depth     Depth     // What stands between this one and the named type it holds or returns
 	Arguments Arguments // Types passed to a generic type (Stack[Order]); zero when there are none
+}
+
+// Qualifier is the local name by which a file cites an imported package; empty when the name is
+// declared in the file's own package.
+type Qualifier string
+
+// withinPackage reports whether the qualified name is declared in the file's own package.
+func (q Qualifier) withinPackage() bool {
+	return q == ""
+}
+
+// cites reports whether the file cites the imported package by this name, given the name the
+// package declares.
+func (q Qualifier) cites(imported Import, declared string) bool {
+	return imported.localName(declared) == q
 }
 
 // Depth is what stands between a Reference and the named type it holds or returns: the collections
@@ -57,8 +72,13 @@ func (d Depth) called() (Depth, bool) {
 }
 
 // Named builds the Reference of a declared type, qualified or not.
-func Named(qualifier, name string) Reference {
+func Named(qualifier Qualifier, name string) Reference {
 	return Reference{Shape: ShapeNamed, Qualifier: qualifier, Name: name}
+}
+
+// withinPackage reports whether the Reference names something declared in the file's own package.
+func (r Reference) withinPackage() bool {
+	return r.Qualifier.withinPackage()
 }
 
 // isInstance reports whether the Reference carries passed types or the types of the values given to a call.
@@ -122,13 +142,13 @@ func (r Reference) depthBelow() (Depth, bool) {
 }
 
 // Variable builds the Reference of the type of a package-level variable (e.g. registry, shop.Registry).
-func Variable(qualifier, name string) Reference {
+func Variable(qualifier Qualifier, name string) Reference {
 	return Reference{Shape: ShapeVariable, Qualifier: qualifier, Name: name}
 }
 
 // Result builds the Reference of the type returned by a package function (e.g. load(), repo.Load()).
 // Since the syntax of a conversion is the same (Cart(x)), the name may also be that of a type.
-func Result(qualifier, name string) Reference {
+func Result(qualifier Qualifier, name string) Reference {
 	return Reference{Shape: ShapeResult, Qualifier: qualifier, Name: name}
 }
 

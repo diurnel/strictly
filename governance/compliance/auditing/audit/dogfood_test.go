@@ -8,6 +8,7 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
+	"github.com/diurnel/strictly/governance/axioms/calisthenics/primitives"
 	"github.com/diurnel/strictly/governance/axioms/calisthenics/size"
 	"github.com/diurnel/strictly/governance/compliance/auditing/audit"
 	"github.com/diurnel/strictly/governance/compliance/auditing/charter"
@@ -100,6 +101,58 @@ func TestConduct_StrictlyHoldsItselfToSmallEntities(t *testing.T) {
 			if value, set := entry[parameter]; set {
 				t.Errorf("%s sets %s to %v; Strictly holds itself to the default", size.Axiom, parameter, value)
 			}
+		}
+	})
+}
+
+// Strictly holds itself to calisthenics/wrap-primitives, as an error, through the .strictly.yaml at
+// the root of the repository.
+func TestConduct_StrictlyHoldsItselfToWrapPrimitives(t *testing.T) {
+	root := strictlyRoot(t)
+	raw, err := os.ReadFile(filepath.Join(root, charter.FileName))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Run("SELF-01 Strictly's charter rejects two parameters sharing a primitive as a wrap-primitives error", func(t *testing.T) {
+		terms, err := charter.Discover(root)
+		if err != nil {
+			t.Fatalf("discovering Strictly's charter: %v", err)
+		}
+		if !terms.Enables(primitives.Axiom) {
+			t.Fatalf("the charter at %s does not enable %s", root, primitives.Axiom)
+		}
+		target := project(t, map[string]string{
+			"go.mod": goMod, charter.FileName: string(raw), "ledger/ledger.go": "package ledger\n\nfunc Transfer(from, to string) {}\n",
+		})
+		judgment, err := audit.Conduct(audit.Scope{TargetPath: target})
+		if err != nil {
+			t.Fatalf("auditing a repeated primitive parameter under Strictly's charter: %v", err)
+		}
+		var reported []verdict.Severity
+		for violation := range judgment.AllViolations() {
+			if violation.Axiom == primitives.Axiom {
+				reported = append(reported, violation.Severity)
+			}
+		}
+		if len(reported) != 2 || reported[0] != verdict.Error || reported[1] != verdict.Error {
+			t.Errorf("got %s violations with severities %v, want exactly two errors", primitives.Axiom, reported)
+		}
+	})
+
+	t.Run("SELF-02 Strictly's .strictly.yaml enables wrap-primitives as an error", func(t *testing.T) {
+		var written struct {
+			Axioms map[string]map[string]any `yaml:"axioms"`
+		}
+		if err := yaml.Unmarshal(raw, &written); err != nil {
+			t.Fatal(err)
+		}
+		entry, found := written.Axioms[primitives.Axiom]
+		if !found {
+			t.Fatalf("%s has no entry for %s", charter.FileName, primitives.Axiom)
+		}
+		if entry["enabled"] != true || entry["severity"] != "error" {
+			t.Errorf("%s: got enabled %v and severity %v, want true and error", primitives.Axiom, entry["enabled"], entry["severity"])
 		}
 	})
 }

@@ -140,7 +140,7 @@ func (l *lexicon) selected(selector *ast.SelectorExpr) (artifact.Access, bool) {
 		return base.Reaching(selector.Sel.Name), true
 	}
 	if pkg, ok := selector.X.(*ast.Ident); ok && l.imported.imports(pkg.Name) {
-		return artifact.Access{Root: artifact.Variable(pkg.Name, selector.Sel.Name)}, true
+		return artifact.Access{Root: artifact.Variable(artifact.Qualifier(pkg.Name), selector.Sel.Name)}, true
 	}
 	return artifact.Access{}, false
 }
@@ -317,7 +317,7 @@ func (i imported) importedFunction(selector *ast.SelectorExpr) (artifact.Referen
 	if !isName || !i.imports(pkg.Name) {
 		return artifact.Reference{}, false
 	}
-	return artifact.Result(pkg.Name, selector.Sel.Name), true
+	return artifact.Result(artifact.Qualifier(pkg.Name), selector.Sel.Name), true
 }
 
 // conversion recognizes T(x): a call of one argument to a name that may be a type. Only the
@@ -491,7 +491,7 @@ func (i invocation) returnedByMember(fun *ast.SelectorExpr) (artifact.Access, bo
 	if !isName || i.names.declares(pkg.Name) {
 		return artifact.Access{}, false
 	}
-	return artifact.Access{Root: artifact.Result(pkg.Name, fun.Sel.Name)}, true
+	return artifact.Access{Root: artifact.Result(artifact.Qualifier(pkg.Name), fun.Sel.Name)}, true
 }
 
 // isValue reports whether an expression written in brackets cannot be a type: a literal, a call or

@@ -1333,6 +1333,8 @@ type UsrMgr struct{ cfg Email }
 func (m *UsrMgr) Send(msg Email, n Email, orderID Email, HTTPReq Email, _ Email) {}
 
 func to(id Email) {}
+
+func Transfer(from, to string) {}
 `
 
 func TestConduct_OptInCalisthenicsRules(t *testing.T) {
@@ -1346,11 +1348,8 @@ func TestConduct_OptInCalisthenicsRules(t *testing.T) {
 	})
 	t.Run("wrap primitives", func(t *testing.T) {
 		assertViolations(t, list("calisthenics/wrap-primitives"),
-			"shop/shop.go:6 primitive 'string' exposed by field 'Customer.Name'",
-			"shop/shop.go:8 primitive 'int' exposed by field 'Customer.Age'",
-			"shop/shop.go:15 primitive 'string' exposed by parameter 'name' of 'Rename'",
-			"shop/shop.go:17 primitive 'int' exposed by parameter 'amount' of 'Post'",
-			"shop/shop.go:25 primitive 'string' exposed by parameter 'note' of 'SetNote'",
+			"shop/shop.go:42 primitive 'string' exposed by parameter 'from' of 'Transfer'",
+			"shop/shop.go:42 primitive 'string' exposed by parameter 'to' of 'Transfer'",
 		)
 	})
 	t.Run("no getters or setters", func(t *testing.T) {

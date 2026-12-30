@@ -228,14 +228,14 @@ func (p Possession) Label() string {
 }
 
 // localName returns the name by which the imported package is cited in the file.
-func (i Import) localName(declared string) string {
+func (i Import) localName(declared string) Qualifier {
 	if i.Alias != "" {
-		return i.Alias
+		return Qualifier(i.Alias)
 	}
 	if declared != "" {
-		return declared
+		return Qualifier(declared)
 	}
-	return path.Base(i.Path)
+	return Qualifier(path.Base(i.Path))
 }
 
 type declarations map[Identity]Declaration
@@ -635,8 +635,8 @@ func (a atlas) declared(within *Artifact, ref Reference) (Declaration, bool) {
 	return declaration, found
 }
 
-func (a atlas) packageBehind(within *Artifact, qualifier string) (string, bool) {
-	if qualifier == "" {
+func (a atlas) packageBehind(within *Artifact, qualifier Qualifier) (string, bool) {
+	if qualifier.withinPackage() {
 		return within.Package, true
 	}
 	return within.importedAs(qualifier, a.packages)

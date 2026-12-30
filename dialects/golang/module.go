@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/diurnel/strictly/governance/inspection/anatomy/artifact"
 )
 
 // Module is the Go module a directory belongs to. It gives every package of the project
@@ -86,11 +88,11 @@ func IsTest(name string) bool {
 // tests that see only what the package exports.
 const externalTestSuffix = "_test"
 
-// PackageOf returns the identity of the package a file of the directory declares. The external
-// test package of a directory (package cart_test) is a package of its own: it may declare the
-// same names as the package it tests.
-func (m Module) PackageOf(dir, packageName string) string {
-	if strings.HasSuffix(packageName, externalTestSuffix) {
+// PackageOf returns the identity of the package a source file of the directory declares. The
+// external test package of a directory (package cart_test) is a package of its own: it may
+// declare the same names as the package it tests.
+func (m Module) PackageOf(dir string, source *artifact.Artifact) string {
+	if strings.HasSuffix(source.PackageName, externalTestSuffix) {
 		return m.PackageAt(dir) + externalTestSuffix
 	}
 	return m.PackageAt(dir)

@@ -6,7 +6,7 @@ import "slices"
 // type of an argument of a call, from which the passed type is deduced ([]Order in First(orders)).
 type Argument struct {
 	Shape     Shape
-	Qualifier string
+	Qualifier Qualifier
 	Name      string
 	Depth     Depth // What stands between the argument's type and the named type it holds
 }
@@ -145,7 +145,7 @@ type Parameters []string
 // position returns the position of the parameter the Reference names: a name without a package,
 // equal to that of a parameter.
 func (p Parameters) position(ref Reference) int {
-	if ref.Qualifier != "" || ref.Name == "" {
+	if !ref.withinPackage() || ref.Name == "" {
 		return -1
 	}
 	return slices.Index(p, ref.Name)

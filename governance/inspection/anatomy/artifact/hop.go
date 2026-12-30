@@ -184,7 +184,7 @@ func (c course) homeOf(within *Artifact, ref Reference, depth int) string {
 	if written, declared, found := c.declaredBehind(within, ref); found {
 		return c.homeOf(written, declared, depth+1)
 	}
-	if ref.Qualifier == "" {
+	if ref.withinPackage() {
 		return ""
 	}
 	pkg, _ := c.atlas.packageBehind(within, ref.Qualifier)

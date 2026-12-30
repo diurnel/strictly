@@ -75,7 +75,7 @@ Opt-in, off until you enable them:
 
 | Axiom | Principle |
 |---|---|
-| `calisthenics/wrap-primitives` | No bare primitives in exported fields and parameters |
+| `calisthenics/wrap-primitives` | Two or more parameters of an exported function or method that share one primitive |
 | `calisthenics/no-abbreviations` | Declared names written in full |
 | `calisthenics/small-entities` | Small types and small packages |
 | `calisthenics/max-instance-variables` | Few fields per struct |

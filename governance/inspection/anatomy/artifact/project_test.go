@@ -362,7 +362,7 @@ func TestProject_RelayResolvesWhatTheCalleeDoesToAHandedField(t *testing.T) {
 	project := artifact.Assemble([]*artifact.Artifact{shop, app})
 
 	cart := artifact.Access{Root: artifact.Named("", "Cart")}
-	function := func(qualifier, name string) artifact.Access {
+	function := func(qualifier artifact.Qualifier, name string) artifact.Access {
 		return artifact.Access{Root: artifact.Result(qualifier, name)}
 	}
 

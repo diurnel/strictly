@@ -290,6 +290,39 @@ func TestRun_CheckGradesEachViolation(t *testing.T) {
 	})
 }
 
+const transferSource = "package ledger\n\nfunc Transfer(from, to string) {}\n"
+
+const transitionCharter = `axioms:
+  calisthenics/wrap-primitives:
+    enabled: true
+    severity: warning
+`
+
+func TestRun_CheckGradesWrapPrimitivesAsWarnings(t *testing.T) {
+	root := workspace(t, map[string]string{"ledger/transfer.go": transferSource, ".strictly.yaml": transitionCharter})
+	transfer := filepath.Join(root, "ledger", "transfer.go") + ":3:"
+
+	t.Run("WRAP-04 the transition setup reports both parameters as warnings and approves", func(t *testing.T) {
+		code, stdout, _ := execute("check", root)
+		if code != 0 {
+			t.Errorf("got code %d, want 0: warnings approve without --fail-on\n%s", code, stdout)
+		}
+		if got := strings.Count(stdout, "[warning] [calisthenics/wrap-primitives] "+transfer); got != 2 {
+			t.Errorf("got %d wrap-primitives warnings at Transfer, want 2:\n%s", got, stdout)
+		}
+		if !strings.Contains(stdout, " with 0 error(s), 2 warning(s), 0 notice(s).") {
+			t.Errorf("stdout lacks the two warnings in the summary:\n%s", stdout)
+		}
+	})
+
+	t.Run("WRAP-05 the transition setup rejects with --fail-on=warning", func(t *testing.T) {
+		code, stdout, _ := execute("check", root, "--fail-on=warning")
+		if code != 1 || !strings.Contains(stdout, "REJECTED: 0 error(s), 2 warning(s), 0 notice(s)") {
+			t.Errorf("got code %d, want 1 with the two warnings:\n%s", code, stdout)
+		}
+	})
+}
+
 func TestRun_AxiomsAndExplain(t *testing.T) {
 	code, listed, _ := execute("axioms")
 	if code != 0 || !strings.Contains(listed, "demeter/train-wreck\n") {
