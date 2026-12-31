@@ -53,7 +53,7 @@ The other rules of Object Calisthenics are opt-in: they stay off until the proje
 
 | # | Axiom | What it reports | Parameters |
 |---|---|---|---|
-| 3 | `calisthenics/wrap-primitives` | A primitive written directly, also behind a pointer, in an exported field of an exported struct or in a parameter of an exported function or method. Aliases are not resolved. | none |
+| 3 | `calisthenics/wrap-primitives` | Two or more parameters of an exported function or method that share one primitive type, pointers included (`*int` with `*int`, not with `int`; `byte` counts as `uint8`, `rune` as `int32`). Variadic parameters, fields and 8 standard-library interface methods (`sort.Interface`, `image`, `image/draw`, `go/types`) are not judged; aliases are not resolved. | none |
 | 6 | `calisthenics/no-abbreviations` | A declared name (type, field, function, method, parameter) that is too short or holds a known abbreviation. Receivers and local variables are not judged. | `min_length` (`3`), `allowed`, `forbidden` |
 | 7 | `calisthenics/small-entities` | A type that, with its methods, has more lines of code than the limit (comments and blank lines left out), and a package with more files than the limit. | `max_lines` (`100`, in lines of code), `max_files` (`10`) |
 | 8 | `calisthenics/max-instance-variables` | A struct with more fields than the limit, applied to every inspected struct without exceptions. | `max_fields` (`2`) |
@@ -137,6 +137,6 @@ Done:
 - `.strictly.yaml`, severities per axiom with `--fail-on`, incomplete audits and the exit codes above.
 - Strictly passes its own audit (`make dogfood`) and golangci-lint (`make lint`: complexity budget, dependency direction between packages, correctness, idiom and doc comments); a `pre-commit` hook runs both. The `check` workflow in `.github/workflows` runs `make check` on every push to `main` and on every pull request.
 
-All nine rules of Object Calisthenics are covered. Of the opt-in axioms, Strictly holds its own code only to `calisthenics/no-getters-setters`, `calisthenics/no-abbreviations`, `calisthenics/max-instance-variables` (with `max_fields: 5`, as an `error`) and `calisthenics/small-entities` (with its default limits of 100 lines of code and 10 files, as an `error`), which its `.strictly.yaml` enables.
+All nine rules of Object Calisthenics are covered. Of the opt-in axioms, Strictly holds its own code only to `calisthenics/no-getters-setters`, `calisthenics/no-abbreviations`, `calisthenics/max-instance-variables` (with `max_fields: 5`, as an `error`), `calisthenics/small-entities` (with its default limits of 100 lines of code and 10 files, as an `error`) and `calisthenics/wrap-primitives` (as an `error`), which its `.strictly.yaml` enables.
 
 What is left, and the decisions still open, lives in the GitHub issues of `diurnel/strictly`. Issue #2 maps the work to hold Strictly to the rest of its opt-in axioms.

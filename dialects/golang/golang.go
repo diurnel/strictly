@@ -262,7 +262,7 @@ func extractFields(where locator, expr ast.Expr) artifact.Fields {
 // An embedded field has no name of its own and is known by its type name.
 func fieldsDeclaredBy(where locator, field *ast.Field) []artifact.FieldSpec {
 	ref := referenceOf(field.Type)
-	spec := artifact.FieldSpec{Type: ref, Primitive: primitiveNamed(field.Type)}
+	spec := artifact.FieldSpec{Type: ref}
 	if len(field.Names) == 0 {
 		spec.Name = ref.Name
 		spec.Kind = artifact.FieldEmbedded
@@ -367,6 +367,18 @@ func pointed(expr ast.Expr) ast.Expr {
 	return expr
 }
 
+// pointersBefore counts the pointers that stand before a declared type, through parentheses as
+// pointed walks them: 1 for *int, 2 for **int, 0 for int.
+func pointersBefore(declared ast.Expr) int {
+	switch t := declared.(type) {
+	case *ast.ParenExpr:
+		return pointersBefore(t.X)
+	case *ast.StarExpr:
+		return 1 + pointersBefore(t.X)
+	}
+	return 0
+}
+
 // instantiated translates a generic instantiation. The iterators of the standard library are
 // known by what they deliver (iter.Seq[T], iter.Seq2[K, V]); any other generic type is known by
 // its own name, and its type arguments are dropped.
@@ -407,7 +419,7 @@ func qualifiedReference(selector *ast.SelectorExpr) artifact.Reference {
 	if !ok {
 		return artifact.Reference{Shape: artifact.ShapeOpaque}
 	}
-	return artifact.Named(pkg.Name, selector.Sel.Name)
+	return artifact.Named(artifact.Qualifier(pkg.Name), selector.Sel.Name)
 }
 
 // primitiveNamed names the predeclared primitive a type expression writes directly, also behind
@@ -436,8 +448,9 @@ func inputsOf(where locator, list *ast.FieldList) artifact.Inputs {
 func inputsDeclaredBy(where locator, declared *ast.Field) artifact.Inputs {
 	primitive := primitiveNamed(declared.Type)
 	reference := referenceOf(declared.Type)
+	pointers := pointersBefore(declared.Type)
 	if len(declared.Names) == 0 {
-		return artifact.Inputs{{Type: reference, Primitive: primitive, At: where.at(declared.Pos())}}
+		return artifact.Inputs{{Type: reference, Primitive: primitive, Pointers: pointers, At: where.at(declared.Pos())}}
 	}
 	inputs := make(artifact.Inputs, 0, len(declared.Names))
 	for _, name := range declared.Names {
@@ -445,6 +458,7 @@ func inputsDeclaredBy(where locator, declared *ast.Field) artifact.Inputs {
 			Name:      name.Name,
 			Type:      reference,
 			Primitive: primitive,
+			Pointers:  pointers,
 			At:        where.at(name.Pos()),
 		})
 	}

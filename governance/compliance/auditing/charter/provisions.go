@@ -38,10 +38,10 @@ func (p *provisions) fieldLimit() state.Limit {
 }
 
 func (p *provisions) sizeLimit() size.Limit {
-	return size.Allow(
-		p.numbers.of(size.Axiom, maxLines, size.DefaultLines),
-		p.numbers.of(size.Axiom, maxFiles, size.DefaultFiles),
-	)
+	return size.Allow(size.Maximums{
+		Lines: p.numbers.of(size.Axiom, maxLines, size.DefaultLines),
+		Files: p.numbers.of(size.Axiom, maxFiles, size.DefaultFiles),
+	})
 }
 
 func (p *provisions) glossary() naming.Glossary {

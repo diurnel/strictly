@@ -18,21 +18,42 @@ const (
 	DefaultFiles = 10
 )
 
-// Limit governs the size of a type, together with its methods, and that of a package.
-type Limit struct {
-	maxLines int
-	maxFiles int
+// Maximums are the largest sizes allowed: lines of code per type, with its methods, and files per
+// package. A zero or negative value takes the default.
+type Maximums struct {
+	Lines int
+	Files int
 }
 
-// Allow sets the limits of lines per type and of files per package.
-func Allow(maxLines, maxFiles int) Limit {
-	if maxLines <= 0 {
-		maxLines = DefaultLines
+// settled returns the Maximums with each zero or negative value replaced by its default.
+func (m Maximums) settled() Maximums {
+	if m.Lines <= 0 {
+		m.Lines = DefaultLines
 	}
-	if maxFiles <= 0 {
-		maxFiles = DefaultFiles
+	if m.Files <= 0 {
+		m.Files = DefaultFiles
 	}
-	return Limit{maxLines: maxLines, maxFiles: maxFiles}
+	return m
+}
+
+// exceededByLines reports whether a type with so many lines goes past the maximum.
+func (m Maximums) exceededByLines(lines int) bool {
+	return lines > m.Lines
+}
+
+// exceededByFiles reports whether a package with so many files goes past the maximum.
+func (m Maximums) exceededByFiles(files int) bool {
+	return files > m.Files
+}
+
+// Limit governs the size of a type, together with its methods, and that of a package.
+type Limit struct {
+	maximums Maximums
+}
+
+// Allow sets the maximum lines per type and files per package.
+func Allow(maximums Maximums) Limit {
+	return Limit{maximums: maximums.settled()}
 }
 
 // Breach is a type or a package larger than the limit.
@@ -67,21 +88,21 @@ func Detect(limit Limit, project *artifact.Project, target *artifact.Artifact) [
 
 // long returns the breach of a type with more lines than the limit.
 func (l Limit) long(lines int, spec artifact.TypeSpec) []Breach {
-	if lines <= l.maxLines {
+	if !l.maximums.exceededByLines(lines) {
 		return nil
 	}
 	subject := fmt.Sprintf("type '%s' with its methods", spec.Name)
-	return []Breach{{Subject: subject, Unit: "lines", Actual: lines, Max: l.maxLines, At: spec.At}}
+	return []Breach{{Subject: subject, Unit: "lines", Actual: lines, Max: l.maximums.Lines, At: spec.At}}
 }
 
 // crowded returns the breach of a package with more files than the limit, reported in the
 // first file of the package.
 func (l Limit) crowded(project *artifact.Project, target *artifact.Artifact) []Breach {
 	files := project.FileCount(target)
-	if files <= l.maxFiles || !project.Leads(target) {
+	if !l.maximums.exceededByFiles(files) || !project.Leads(target) {
 		return nil
 	}
 	subject := fmt.Sprintf("package '%s'", target.PackageName)
 	at := artifact.Location{Path: target.Path, Line: 1, Column: 1}
-	return []Breach{{Subject: subject, Unit: "files", Actual: files, Max: l.maxFiles, At: at}}
+	return []Breach{{Subject: subject, Unit: "files", Actual: files, Max: l.maximums.Files, At: at}}
 }

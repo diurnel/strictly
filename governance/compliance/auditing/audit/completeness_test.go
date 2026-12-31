@@ -132,8 +132,12 @@ func TestConduct_LeavesOutDirectoriesThatHoldNoProjectCode(t *testing.T) {
 	})
 }
 
+// moveSource declares a method of the cart whose two parameters share a primitive: the example
+// that calisthenics/wrap-primitives reports once it is switched on.
+const moveSource = "package cart\n\nfunc (c *Cart) Move(from, to string) {}\n"
+
 func TestConduct_RejectsASelectionThatNamesNoAxiom(t *testing.T) {
-	root := project(t, map[string]string{"go.mod": goMod, "cart/cart.go": cartSource})
+	root := project(t, map[string]string{"go.mod": goMod, "cart/cart.go": cartSource, "cart/move.go": moveSource})
 
 	for _, selected := range []string{"calisthenics/first-class-colections", "demeter/", "nonsense"} {
 		_, err := audit.Conduct(audit.Scope{TargetPath: root, Axioms: audit.Axioms{Enabled: []string{collections.Axiom, selected}}})
@@ -145,9 +149,9 @@ func TestConduct_RejectsASelectionThatNamesNoAxiom(t *testing.T) {
 	t.Run("a category names every axiom under it", func(t *testing.T) {
 		assertViolations(t, found(t, root, ".", "demeter"))
 		assertViolations(t, found(t, root, ".", "calisthenics"),
-			"cart/cart.go:3 calisthenics/wrap-primitives",
-			"cart/cart.go:6 calisthenics/wrap-primitives",
 			"cart/cart.go:11 calisthenics/first-class-collections",
+			"cart/move.go:3 calisthenics/wrap-primitives",
+			"cart/move.go:3 calisthenics/wrap-primitives",
 		)
 	})
 }
@@ -166,7 +170,7 @@ func every(t *testing.T, root string, axioms ...string) []string {
 }
 
 func TestConduct_ASelectionAddsToTheAxiomsOfTheCharter(t *testing.T) {
-	files := map[string]string{"go.mod": goMod, "cart/cart.go": cartSource}
+	files := map[string]string{"go.mod": goMod, "cart/cart.go": cartSource, "cart/move.go": moveSource}
 	collected := "cart/cart.go:11 calisthenics/first-class-collections"
 
 	t.Run("opt-in axioms stay off until something asks for them", func(t *testing.T) {
@@ -178,17 +182,17 @@ func TestConduct_ASelectionAddsToTheAxiomsOfTheCharter(t *testing.T) {
 			collected,
 		)
 		assertViolations(t, every(t, project(t, files), "calisthenics/wrap-primitives"),
-			"cart/cart.go:3 calisthenics/wrap-primitives",
-			"cart/cart.go:6 calisthenics/wrap-primitives",
 			collected,
+			"cart/move.go:3 calisthenics/wrap-primitives",
+			"cart/move.go:3 calisthenics/wrap-primitives",
 		)
 	})
 
 	t.Run("all adds every opt-in axiom", func(t *testing.T) {
 		assertViolations(t, every(t, project(t, files), "all"),
-			"cart/cart.go:3 calisthenics/wrap-primitives",
-			"cart/cart.go:6 calisthenics/wrap-primitives",
 			collected,
+			"cart/move.go:3 calisthenics/wrap-primitives",
+			"cart/move.go:3 calisthenics/wrap-primitives",
 		)
 	})
 
@@ -221,13 +225,13 @@ func TestConduct_ASelectionAddsToTheAxiomsOfTheCharter(t *testing.T) {
 `
 		root := project(t, files)
 		assertViolations(t, every(t, root),
-			"cart/cart.go:3 calisthenics/wrap-primitives",
-			"cart/cart.go:6 calisthenics/wrap-primitives",
+			"cart/move.go:3 calisthenics/wrap-primitives",
+			"cart/move.go:3 calisthenics/wrap-primitives",
 		)
 		assertViolations(t, every(t, root, "calisthenics/first-class-collections"),
-			"cart/cart.go:3 calisthenics/wrap-primitives",
-			"cart/cart.go:6 calisthenics/wrap-primitives",
 			collected,
+			"cart/move.go:3 calisthenics/wrap-primitives",
+			"cart/move.go:3 calisthenics/wrap-primitives",
 		)
 	})
 }

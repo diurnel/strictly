@@ -9,11 +9,10 @@ import (
 
 // FieldSpec describes a field declared in a type.
 type FieldSpec struct {
-	Name      string
-	Type      Reference // Structural shape of the field's declared type
-	Primitive string    // Name of the declared primitive, also behind a pointer (*int => int); empty when it is not one
-	Kind      FieldKind // How the field is declared: with an exported name, with an unexported name or embedded
-	At        Location
+	Name string
+	Type Reference // Structural shape of the field's declared type
+	Kind FieldKind // How the field is declared: with an exported name, with an unexported name or embedded
+	At   Location
 }
 
 // FieldKind says how a field is declared. An embedded field has no name of its own: it is known
@@ -219,9 +218,9 @@ func (i Imports) All() iter.Seq[Import] {
 }
 
 // pathBehind returns the path of the package the file cites by the given local name.
-func (i Imports) pathBehind(qualifier string, declared packageNames) (string, bool) {
+func (i Imports) pathBehind(qualifier Qualifier, declared packageNames) (string, bool) {
 	at := slices.IndexFunc(i, func(imported Import) bool {
-		return imported.localName(declared[imported.Path]) == qualifier
+		return qualifier.cites(imported, declared[imported.Path])
 	})
 	if at < 0 {
 		return "", false
@@ -292,7 +291,7 @@ func (c Contents) fluentMethods() map[string]bool {
 }
 
 // importedAs returns the path of the package the file cites by the given local name.
-func (c Contents) importedAs(qualifier string, declared packageNames) (string, bool) {
+func (c Contents) importedAs(qualifier Qualifier, declared packageNames) (string, bool) {
 	return c.Imports.pathBehind(qualifier, declared)
 }
 
@@ -340,7 +339,7 @@ func (a *Artifact) FluentMethods() map[string]bool {
 // path of the package and the name of the type. False when the Reference does not name a
 // qualified type or the package is not imported by the Artifact.
 func (a *Artifact) Origin(ref Reference) (Identity, bool) {
-	if !ref.IsNamed() || ref.Qualifier == "" {
+	if !ref.IsNamed() || ref.withinPackage() {
 		return Identity{}, false
 	}
 	importPath, found := a.importedAs(ref.Qualifier, nil)
@@ -348,6 +347,6 @@ func (a *Artifact) Origin(ref Reference) (Identity, bool) {
 }
 
 // importedAs returns the path of the package the Artifact cites by the given local name.
-func (a *Artifact) importedAs(qualifier string, declared packageNames) (string, bool) {
+func (a *Artifact) importedAs(qualifier Qualifier, declared packageNames) (string, bool) {
 	return a.Contents.importedAs(qualifier, declared)
 }

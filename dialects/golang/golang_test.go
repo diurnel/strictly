@@ -164,3 +164,53 @@ func findBehavior(t *testing.T, art *artifact.Artifact, name string) artifact.Be
 	t.Fatalf("behavior %q not found in artifact", name)
 	return artifact.Behavior{}
 }
+
+func TestInspect_RecordsTheParametersAsWritten(t *testing.T) {
+	t.Run("WRAP-07 WRAP-09 records the pointers and leaves variadic parameters without a primitive", func(t *testing.T) {
+		src := []byte(`
+package shop
+
+type Cart struct{}
+
+func F(a *int, b **int, c int, e *Cart, d ...int) {}
+
+func G(*int, (*string)) {}
+`)
+		art, err := golang.Inspect("shop.go", src)
+		if err != nil {
+			t.Fatalf("unexpected parse error: %v", err)
+		}
+
+		want := []artifact.Input{
+			{Name: "a", Primitive: "int", Pointers: 1},
+			{Name: "b", Primitive: "int", Pointers: 2},
+			{Name: "c", Primitive: "int", Pointers: 0},
+			{Name: "e", Primitive: "", Pointers: 1},
+			{Name: "d", Primitive: "", Pointers: 0},
+		}
+		assertWritten(t, findBehavior(t, art, "F"), want)
+		if variadic := findBehavior(t, art, "F").Signature.Inputs[4]; variadic.Type.Shape != artifact.ShapeOpaque {
+			t.Errorf("variadic parameter: got shape %q, want %q", variadic.Type.Shape, artifact.ShapeOpaque)
+		}
+
+		assertWritten(t, findBehavior(t, art, "G"), []artifact.Input{
+			{Primitive: "int", Pointers: 1},
+			{Primitive: "string", Pointers: 1},
+		})
+	})
+}
+
+// assertWritten compares the name, the primitive and the pointers of each parameter of a behavior.
+func assertWritten(t *testing.T, behavior artifact.Behavior, want []artifact.Input) {
+	t.Helper()
+	inputs := behavior.Signature.Inputs
+	if len(inputs) != len(want) {
+		t.Fatalf("%s: got %d parameters, want %d", behavior.Name, len(inputs), len(want))
+	}
+	for i, input := range inputs {
+		if input.Name != want[i].Name || input.Primitive != want[i].Primitive || input.Pointers != want[i].Pointers {
+			t.Errorf("%s parameter %d: got name %q, primitive %q, %d pointers; want name %q, primitive %q, %d pointers",
+				behavior.Name, i, input.Name, input.Primitive, input.Pointers, want[i].Name, want[i].Primitive, want[i].Pointers)
+		}
+	}
+}

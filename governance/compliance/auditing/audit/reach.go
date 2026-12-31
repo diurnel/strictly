@@ -177,7 +177,7 @@ func (r *reach) hold(source *artifact.Artifact) {
 // settle gives the Artifact its package identity and queues every directory it depends on.
 func (r *reach) settle(source *artifact.Artifact, dir string) {
 	module := r.frontier.moduleOf(dir)
-	source.Package = module.PackageOf(dir, source.PackageName)
+	source.Package = module.PackageOf(dir, source)
 	r.sources.add(source)
 	r.frontier.extend(dir, module, source)
 }

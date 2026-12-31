@@ -82,7 +82,7 @@ type Receiver struct {
 
 // returnedAs reports whether the returned value is the owner's own type (normalized without pointer).
 func (r Receiver) returnedAs(result Reference) bool {
-	return r.Type != "" && result.IsNamed() && result.Qualifier == "" && result.Name == r.Type
+	return r.Type != "" && result.IsNamed() && result.withinPackage() && result.Name == r.Type
 }
 
 // resolve replaces, in the given type, a type parameter of the owner with the type passed to the instance.
@@ -131,6 +131,7 @@ type Input struct {
 	Name      string
 	Type      Reference // Shape of the parameter's declared type
 	Primitive string    // Name of the declared primitive, also behind a pointer; empty when it is not one
+	Pointers  int       // How many pointers stand before the declared type: 1 for *int and *Cart, 0 for int
 	At        Location
 }
 
