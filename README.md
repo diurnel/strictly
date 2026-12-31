@@ -1,8 +1,101 @@
-# Strictly
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo-dark.png">
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/logo-light.png">
+    <img src="docs/assets/logo-light.png" alt="diurnel/strictly: strict by design, opinionated by principle" width="640">
+  </picture>
+</p>
 
-Strictly is a command-line guardrail that judges Go source code against design principles, called axioms. It is deterministic, reads only syntax, and answers in milliseconds, so it fits a pre-commit hook and the edit loop of an AI coding agent.
+<h3 align="center">Stop design drift before it reaches your main branch.</h3>
 
-It judges the code of your project and nothing else: external libraries, vendored trees and generated files are never judged.
+Your design rules live in review comments and style guides. Reviewers miss some of them, and AI coding agents now write code faster than anyone can review it, so the drift lands.
+
+Strictly turns those rules into a check for Go code. It runs in milliseconds and says where each violation is and how to fix it.
+
+## See it
+
+Two functions of the kind that slip through review:
+
+```go
+package cart
+
+type Wallet struct{ balance int }
+
+func (w *Wallet) Balance() int { return w.balance }
+
+type Customer struct{ wallet *Wallet }
+
+func (c *Customer) Wallet() *Wallet { return c.wallet }
+
+func CanPay(customer *Customer, total int) bool {
+	return customer.Wallet().Balance() >= total
+}
+
+func Total(prices []int, member bool) int {
+	total := 0
+	for _, price := range prices {
+		if member {
+			total += price * 9 / 10
+		}
+	}
+	return total
+}
+```
+
+Strictly rejects both, with the place and the fix, and exits with `1`:
+
+```console
+$ strictly check
+[error] [demeter/train-wreck] cart/cart.go:12:9 — don't hand your wallet to strangers: 'customer.Wallet.Balance' reaches 2 hops deep (max 1); ask the immediate friend instead
+[error] [calisthenics/one-level-indentation] cart/cart.go:18:3 — arrow code detected in 'Total': indentation depth 2 exceeds limit of 1; extract nested block into a cohesive helper
+
+REJECTED: 2 error(s), 0 warning(s), 0 notice(s) across 1 artifact(s) in 483µs.
+```
+
+An AI agent gets the same verdict as one line per violation, `<path>:<line>|<severity>|<axiom-id>|<guidance>`:
+
+```console
+$ strictly check --format=agent
+cart/cart.go:12|error|demeter/train-wreck|don't hand your wallet to strangers: 'customer.Wallet.Balance' reaches 2 hops deep (max 1); ask the immediate friend instead
+cart/cart.go:18|error|calisthenics/one-level-indentation|arrow code detected in 'Total': indentation depth 2 exceeds limit of 1; extract nested block into a cohesive helper
+```
+
+## Where it fits
+
+**Before every commit.** A commit that brings a new violation is refused. Save this as `.git/hooks/pre-commit` and make it executable:
+
+```sh
+#!/bin/sh
+strictly check --diff=new
+```
+
+Only errors stop the commit; add `--fail-on=warning` for warnings to stop it too. On a code base with no violations yet, `--diff` is stricter: it judges each changed file whole, old violations included.
+
+**In CI on pull requests.** A pull request that brings a new violation fails, whatever the code base already had. Exit `0` approves, `1` rejects, `2` means bad usage, nothing to inspect, or files it could not inspect:
+
+```yaml
+- uses: actions/checkout@v4
+  with:
+    fetch-depth: 0   # --since needs the history of origin/main
+- uses: actions/setup-go@v5
+  with:
+    go-version: stable   # Strictly needs Go 1.27 or newer
+- run: go run github.com/diurnel/strictly/cmd/strictly@latest check --diff=new --since=origin/main
+```
+
+**In an AI agent loop.** The agent fixes its own drift before you see the code. Paste this line into `AGENTS.md` or `CLAUDE.md`:
+
+```markdown
+After each edit, run `strictly check --diff=new --format=agent` and fix every line it prints before going on.
+```
+
+## Why you can trust the verdict
+
+- **Deterministic.** It reads only syntax, with no model, no type checker and no build: the same code always gets the same verdict.
+- **Fast.** Strictly audits its own 50-odd source files in under 40 ms on an Apple M1.
+- **Your code only.** External libraries, vendored trees and generated files are never judged, and a chain that reaches into the standard library or an external package is not counted against you.
+- **Adoptable gradually.** `--diff=new` ignores the violations already there, and each axiom can be turned off, tuned or made a warning in `.strictly.yaml`; five of the nine axioms are off until you enable them.
+- **Every rule explained.** `strictly explain <axiom-id>` prints what an axiom detects, what it accepts and how to fix a violation.
 
 ## Install
 
@@ -20,6 +113,14 @@ cd strictly
 make build        # writes bin/strictly
 ```
 
+## Quick start
+
+```sh
+strictly check                          # audit the current directory
+strictly check --diff=new               # on an existing code base: only what your change brings
+strictly explain demeter/train-wreck    # read why a rule exists and how to comply
+```
+
 ## Use
 
 ```sh
@@ -35,16 +136,7 @@ strictly axioms                     # list the axioms
 strictly explain demeter/train-wreck   # print the specification of an axiom
 ```
 
-A violation names its severity, the axiom, the file, the line and what to do:
-
-```
-[error] [calisthenics/no-else] cart/cart.go:14:9 — ...
-[warning] [calisthenics/one-level-indentation] cart/cart.go:30:3 — ...
-
-REJECTED: 1 error(s), 1 warning(s), 0 notice(s) across 12 artifact(s) in 8ms.
-```
-
-The agent format is `<path>:<line>|<severity>|<axiom-id>|<guidance>`.
+A violation names its severity, the axiom, the file, the line and what to do; [See it](#see-it) shows both formats.
 
 Each axiom has a severity, `error` unless your configuration says otherwise:
 
@@ -80,8 +172,6 @@ Opt-in, off until you enable them:
 | `calisthenics/small-entities` | Small types and small packages |
 | `calisthenics/max-instance-variables` | Few fields per struct |
 | `calisthenics/no-getters-setters` | No method that only returns or stores a field |
-
-`strictly explain <axiom-id>` prints what an axiom detects, what it accepts, its blind spots and how to fix a violation.
 
 ## Choosing axioms
 
@@ -124,26 +214,6 @@ axioms:
     min_length: 3
     allowed: [tx]
     forbidden: [qty]
-```
-
-## In a pre-commit hook
-
-```sh
-#!/bin/sh
-strictly check --diff
-```
-
-Only errors stop the commit; add `--fail-on=warning` for warnings to stop it too. `--diff` judges each changed file whole, old violations included. On a code base that already has violations, use `--diff=new`: it reports only the ones your change brought, wherever they show up.
-
-```sh
-#!/bin/sh
-strictly check --diff=new
-```
-
-In CI, compare with the branch the pull request targets:
-
-```sh
-strictly check --diff=new --since=origin/main
 ```
 
 ## Development
