@@ -254,6 +254,11 @@ type Intake struct {
 // Intakes are the Handlings a Behavior applies to its parameters.
 type Intakes []Intake
 
+// All yields every Intake in the order it was recorded.
+func (i Intakes) All() iter.Seq[Intake] {
+	return slices.Values(i)
+}
+
 // At returns the Handling kinds applied to the parameter at the given position, without repetition
 // and from the strongest to the weakest. A Handling made after a conversion counts only
 // when the conversion is accepted.
@@ -282,6 +287,11 @@ type Forward struct {
 
 // Forwards are the parameters a Behavior passes on to other functions.
 type Forwards []Forward
+
+// All yields every Forward in the order it was recorded.
+func (f Forwards) All() iter.Seq[Forward] {
+	return slices.Values(f)
+}
 
 // From walks the Forwards of the parameter at the given position.
 func (f Forwards) From(position int) iter.Seq[Forward] {

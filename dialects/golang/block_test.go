@@ -2,6 +2,8 @@ package golang_test
 
 import (
 	"fmt"
+	"iter"
+	"slices"
 	"strings"
 	"testing"
 
@@ -10,9 +12,9 @@ import (
 )
 
 // shapeOf renders a block tree as "KIND(children)", with the else branch after a slash.
-func shapeOf(blocks []artifact.Block) string {
-	rendered := make([]string, 0, len(blocks))
-	for _, block := range blocks {
+func shapeOf(blocks iter.Seq[artifact.Block]) string {
+	var rendered []string
+	for block := range blocks {
 		rendered = append(rendered, shapeOfBlock(block))
 	}
 	return strings.Join(rendered, " ")
@@ -21,7 +23,7 @@ func shapeOf(blocks []artifact.Block) string {
 func shapeOfBlock(block artifact.Block) string {
 	shape := string(block.Kind)
 	if len(block.Children) > 0 {
-		shape += "(" + shapeOf(block.Children) + ")"
+		shape += "(" + shapeOf(block.AllChildren()) + ")"
 	}
 	if block.ElseBranch != nil {
 		shape += "/" + shapeOfBlock(*block.ElseBranch)
@@ -35,7 +37,7 @@ func blocksOf(t *testing.T, body string) string {
 	if err != nil {
 		t.Fatalf("unexpected parse error: %v", err)
 	}
-	return shapeOf(findBehavior(t, art, "F").Body.Blocks)
+	return shapeOf(findBehavior(t, art, "F").AllBlocks())
 }
 
 func TestInspect_ExtractsControlBlocks(t *testing.T) {
@@ -92,10 +94,16 @@ func TestInspect_ExtractsControlBlocks(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := blocksOf(t, tt.body); got != tt.want {
-				t.Errorf("got %q, want %q", got, tt.want)
-			}
+			assertBlocks(t, tt.body, tt.want)
 		})
+	}
+}
+
+// assertBlocks checks that the blocks of body render as want.
+func assertBlocks(t *testing.T, body, want string) {
+	t.Helper()
+	if got := blocksOf(t, body); got != want {
+		t.Errorf("got %q, want %q", got, want)
 	}
 }
 
@@ -106,10 +114,10 @@ func chainsOf(t *testing.T, body string) []string {
 	if err != nil {
 		t.Fatalf("unexpected parse error: %v", err)
 	}
-	chains := findBehavior(t, art, "F").Body.Chains
+	chains := chainsIn(findBehavior(t, art, "F"))
 	rendered := make([]string, 0, len(chains))
 	for _, chain := range chains {
-		rendered = append(rendered, fmt.Sprintf("%s.%s", chain.Initiator, strings.Join(chain.Steps, ".")))
+		rendered = append(rendered, chain.Expression())
 	}
 	return rendered
 }
@@ -168,11 +176,17 @@ func TestInspect_ExtractsCallChains(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := chainsOf(t, tt.body)
-			if fmt.Sprint(got) != fmt.Sprint(tt.want) {
-				t.Errorf("got %v, want %v", got, tt.want)
-			}
+			assertChains(t, tt.body, tt.want)
 		})
+	}
+}
+
+// assertChains checks that the chains of body render as want.
+func assertChains(t *testing.T, body string, want []string) {
+	t.Helper()
+	got := chainsOf(t, body)
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Errorf("got %v, want %v", got, want)
 	}
 }
 
@@ -182,7 +196,7 @@ func TestInspect_PackageCallIsOnlyABareImportedName(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected parse error: %v", err)
 	}
-	chains := findBehavior(t, art, "F").Body.Chains
+	chains := chainsIn(findBehavior(t, art, "F"))
 	if len(chains) != 2 || !chains[0].IsPackageCall || chains[1].IsPackageCall {
 		t.Fatalf("got %+v, want a package call followed by an object chain", chains)
 	}
@@ -212,11 +226,12 @@ func (c *Cart) F(orders []Order, v any) {
 	if err != nil {
 		t.Fatalf("unexpected parse error: %v", err)
 	}
-	chains := findBehavior(t, art, "F").Body.Chains
+	chains := chainsIn(findBehavior(t, art, "F"))
 	got := make([]string, 0, len(chains))
 	for _, chain := range chains {
 		route := chain.Route
-		got = append(got, fmt.Sprintf("%s %s %s", route.Root.Shape, route.Root.Name, strings.Join(route.Path, " ")))
+		root := route.Root
+		got = append(got, fmt.Sprintf("%s %s %s", root.Shape, root.Name, strings.Join(stepsOf(route), " ")))
 	}
 	want := []string{
 		"NAMED Cart wallet Pocket() Open()",
@@ -255,17 +270,17 @@ var routes = map[string]func(*Cart){
 	if err != nil {
 		t.Fatalf("unexpected parse error: %v", err)
 	}
-	if len(art.Contents.Behaviors) != 2 {
-		t.Fatalf("got %d behaviors, want one for each initializer that does something", len(art.Contents.Behaviors))
+	if behaviors := slices.Collect(art.AllBehaviors()); len(behaviors) != 2 {
+		t.Fatalf("got %d behaviors, want one for each initializer that does something", len(behaviors))
 	}
 	handle := findBehavior(t, art, "handle")
-	if got := shapeOf(handle.Body.Blocks); got != "LOOP(IF)" {
+	if got := shapeOf(handle.AllBlocks()); got != "LOOP(IF)" {
 		t.Errorf("blocks of handle: got %q, want %q", got, "LOOP(IF)")
 	}
-	if len(handle.Body.Chains) != 1 || len(handle.Traffic.Handlings) != 1 {
-		t.Errorf("handle: got %d chains and %d handlings, want 1 and 1", len(handle.Body.Chains), len(handle.Traffic.Handlings))
+	if len(chainsIn(handle)) != 1 || len(handlingsIn(handle)) != 1 {
+		t.Errorf("handle: got %d chains and %d handlings, want 1 and 1", len(chainsIn(handle)), len(handlingsIn(handle)))
 	}
-	if routes := findBehavior(t, art, "routes"); len(routes.Traffic.Handlings) != 1 {
-		t.Errorf("routes: got %d handlings, want the append inside the table", len(routes.Traffic.Handlings))
+	if routes := findBehavior(t, art, "routes"); len(handlingsIn(routes)) != 1 {
+		t.Errorf("routes: got %d handlings, want the append inside the table", len(handlingsIn(routes)))
 	}
 }

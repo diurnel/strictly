@@ -25,7 +25,9 @@ func parameter(name, primitive string, line int) artifact.Input {
 
 // method returns the behavior as a method of the given owner type.
 func method(owner string, behavior artifact.Behavior) artifact.Behavior {
-	behavior.Signature.Receiver = artifact.Receiver{Type: owner}
+	signature := behavior.Signature
+	signature.Receiver = artifact.Receiver{Type: owner}
+	behavior.Signature = signature
 	return behavior
 }
 
@@ -71,13 +73,10 @@ func TestDetect(t *testing.T) {
 			t.Fatalf("got %q, want %q", got, want)
 		}
 		for i, line := range []int{3, 3, 4, 4} {
-			if found[i].At.Line != line {
-				t.Errorf("breach %d: reported at line %d, want the parameter's line %d", i, found[i].At.Line, line)
-			}
+			assertLine(t, i, found[i], line)
 		}
 
-		move := function("Move", parameter("from", "string", 7), parameter("to", "string", 7))
-		move.Signature.Receiver = artifact.Receiver{Type: "ledger"}
+		move := method("ledger", function("Move", parameter("from", "string", 7), parameter("to", "string", 7)))
 		want = []string{
 			"primitive 'string' exposed by parameter 'from' of 'Move'; wrap it in a type that names the concept",
 			"primitive 'string' exposed by parameter 'to' of 'Move'; wrap it in a type that names the concept",
@@ -161,9 +160,7 @@ func TestDetect(t *testing.T) {
 				method("Importer", function("ImportFrom", append(pair("string"), typed("mode", artifact.Named("types", "ImportMode")))...))),
 		}
 		for name, target := range cases {
-			if found := primitives.Detect(target); len(found) != 0 {
-				t.Errorf("%s: got %q, want no report", name, guidance(found))
-			}
+			assertNoReport(t, name, target)
 		}
 	})
 
@@ -190,9 +187,7 @@ func TestDetect(t *testing.T) {
 				method("T", function("ImportFrom", append(pair("string"), typed("mode", artifact.Named("types", "ImportMode")))...))), 2},
 		}
 		for name, tc := range cases {
-			if found := primitives.Detect(tc.target); len(found) != tc.want {
-				t.Errorf("%s: got %q, want %d reports", name, guidance(found), tc.want)
-			}
+			assertReports(t, name, tc.target, tc.want)
 		}
 	})
 
@@ -234,9 +229,7 @@ func TestDetect(t *testing.T) {
 				typed("err", artifact.Named("", "error")), typed("value", artifact.Named("", "any"))),
 		}
 		for name, behavior := range cases {
-			if found := primitives.Detect(declaring(behavior)); len(found) != 0 {
-				t.Errorf("%s: got %q, want no report", name, guidance(found))
-			}
+			assertNoReport(t, name, declaring(behavior))
 		}
 	})
 
@@ -272,4 +265,28 @@ func TestDetect(t *testing.T) {
 			t.Errorf("got %q, want no report for the fields of a struct with methods or of a record", guidance(found))
 		}
 	})
+}
+
+// assertLine checks that the breach at position is reported at line, the line of its parameter.
+func assertLine(t *testing.T, position int, breach primitives.Breach, line int) {
+	t.Helper()
+	if breach.At.Line != line {
+		t.Errorf("breach %d: reported at line %d, want the parameter's line %d", position, breach.At.Line, line)
+	}
+}
+
+// assertNoReport checks that the audit of target, the case name, reports nothing.
+func assertNoReport(t *testing.T, name string, target *artifact.Artifact) {
+	t.Helper()
+	if found := primitives.Detect(target); len(found) != 0 {
+		t.Errorf("%s: got %q, want no report", name, guidance(found))
+	}
+}
+
+// assertReports checks that the audit of target, the case name, reports want breaches.
+func assertReports(t *testing.T, name string, target *artifact.Artifact, want int) {
+	t.Helper()
+	if found := primitives.Detect(target); len(found) != want {
+		t.Errorf("%s: got %q, want %d reports", name, guidance(found), want)
+	}
 }

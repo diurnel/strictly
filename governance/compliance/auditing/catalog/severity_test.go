@@ -22,17 +22,24 @@ func TestSeverityDeclaredIn(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			severity, err := severityDeclaredIn(tt.doc)
-			got := severity.String()
-			if err != nil {
-				got = "error: " + err.Error()
-			}
-			if !strings.HasPrefix(got, tt.want) {
-				t.Errorf("got %q, want %q", got, tt.want)
-			}
-			if err != nil && severity != verdict.Error {
-				t.Errorf("got %v with an error, want the strictest severity", severity)
-			}
+			assertSeverityDeclared(t, tt.doc, tt.want)
 		})
+	}
+}
+
+// assertSeverityDeclared checks that the severity doc declares, or its error, renders with the
+// prefix want, and that an error comes with the strictest severity.
+func assertSeverityDeclared(t *testing.T, doc, want string) {
+	t.Helper()
+	severity, err := severityDeclaredIn(doc)
+	got := severity.String()
+	if err != nil {
+		got = "error: " + err.Error()
+	}
+	if !strings.HasPrefix(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+	if err != nil && severity != verdict.Error {
+		t.Errorf("got %v with an error, want the strictest severity", severity)
 	}
 }

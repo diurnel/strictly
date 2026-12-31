@@ -62,19 +62,14 @@ func TestProject_NatureOf(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := project.NatureOf(shop, tt.ref)
-			if got.Shape != tt.wantShape || got.Declaration.Identity.Name != tt.wantType {
-				t.Errorf("got (%s, %q), want (%s, %q)", got.Shape, got.Declaration.Identity.Name, tt.wantShape, tt.wantType)
-			}
-			if got.IsDirectCollection() != (tt.wantShape == artifact.ShapeCollection && tt.wantType == "") {
-				t.Errorf("IsDirectCollection=%v disagrees with the expected nature", got.IsDirectCollection())
-			}
+			assertNature(t, project.NatureOf(shop, tt.ref), tt.wantShape, tt.wantType)
 		})
 	}
 
 	special := project.NatureOf(shop, artifact.Named("", "Special"))
-	if len(special.Declaration.Definition.Fields) != 1 {
-		t.Errorf("a defined type over a struct must expose that struct's fields, got %+v", special.Declaration.Definition.Fields)
+	declared := special.Declaration
+	if definition := declared.Definition; len(definition.Fields) != 1 {
+		t.Errorf("a defined type over a struct must expose that struct's fields, got %+v", definition.Fields)
 	}
 	if !project.Declares(artifact.Identity{Package: "example.com/shop", Name: "Cart"}) {
 		t.Error("expected the project to declare shop.Cart")
@@ -142,10 +137,7 @@ func TestProject_ResolvesConversionsAndGenericFunctions(t *testing.T) {
 			{"no argument of known type infers nothing", called("Same", artifact.InferredFrom(artifact.Reference{})), artifact.ShapeOpaque, ""},
 		}
 		for _, tt := range tests {
-			got := project.NatureOf(shop, tt.ref)
-			if got.Shape != tt.wantShape || got.Identity().Name != tt.wantType {
-				t.Errorf("%s: got (%s, %q), want (%s, %q)", tt.name, got.Shape, got.Identity().Name, tt.wantShape, tt.wantType)
-			}
+			assertNamedNature(t, tt.name, project.NatureOf(shop, tt.ref), tt.wantShape, tt.wantType)
 		}
 	})
 
@@ -174,12 +166,39 @@ func TestProject_ResolvesConversionsAndGenericFunctions(t *testing.T) {
 			{"a result that is not a function, called again", from.Reaching("load").Invoking().Invoking().Reaching("items"), false},
 		}
 		for _, tt := range tests {
-			located, found := project.Locate(shop, tt.subject)
-			if found != tt.found || (found && located.Label() != "Cart.items") {
-				t.Errorf("%s: got (%q, %v), want found=%v", tt.name, located.Label(), found, tt.found)
-			}
+			assertLocatesItems(t, tt.name, project, shop, tt.subject, tt.found)
 		}
 	})
+}
+
+// assertNature checks the shape and the declared type of a nature, and that it is a direct
+// collection exactly when it is a collection with no declared type.
+func assertNature(t *testing.T, got artifact.Nature, wantShape artifact.Shape, wantType string) {
+	t.Helper()
+	if identity := got.Identity(); got.Shape != wantShape || identity.Name != wantType {
+		t.Errorf("got (%s, %q), want (%s, %q)", got.Shape, identity.Name, wantShape, wantType)
+	}
+	if got.IsDirectCollection() != (wantShape == artifact.ShapeCollection && wantType == "") {
+		t.Errorf("IsDirectCollection=%v disagrees with the expected nature", got.IsDirectCollection())
+	}
+}
+
+// assertNamedNature checks the shape and the declared type of the nature of the case name.
+func assertNamedNature(t *testing.T, name string, got artifact.Nature, wantShape artifact.Shape, wantType string) {
+	t.Helper()
+	if identity := got.Identity(); got.Shape != wantShape || identity.Name != wantType {
+		t.Errorf("%s: got (%s, %q), want (%s, %q)", name, got.Shape, identity.Name, wantShape, wantType)
+	}
+}
+
+// assertLocatesItems checks that the subject of the case name is located at Cart.items when want
+// is true, and is not located when want is false.
+func assertLocatesItems(t *testing.T, name string, project *artifact.Project, within *artifact.Artifact, subject artifact.Access, want bool) {
+	t.Helper()
+	located, found := project.Locate(within, subject)
+	if found != want || (found && located.Label() != "Cart.items") {
+		t.Errorf("%s: got (%q, %v), want found=%v", name, located.Label(), found, want)
+	}
 }
 
 func TestAccess_ReachingDoesNotShareStorage(t *testing.T) {
@@ -268,11 +287,18 @@ func TestProject_LocateThroughElementsAndResults(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			possession, found := project.Locate(tt.within, tt.access)
-			if got := labelOf(possession, found); got != tt.want {
-				t.Errorf("got %q, want %q", got, tt.want)
-			}
+			assertLocated(t, project, tt.within, tt.access, tt.want)
 		})
+	}
+}
+
+// assertLocated checks that the access within an Artifact is located at the field labelled want,
+// or at nothing when want is empty.
+func assertLocated(t *testing.T, project *artifact.Project, within *artifact.Artifact, access artifact.Access, want string) {
+	t.Helper()
+	possession, found := project.Locate(within, access)
+	if got := labelOf(possession, found); got != want {
+		t.Errorf("got %q, want %q", got, want)
 	}
 }
 
@@ -388,15 +414,23 @@ func TestProject_RelayResolvesWhatTheCalleeDoesToAHandedField(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			relays := project.Relays(tt.within, artifact.Handover{Through: tt.through, Position: tt.position})
-			got := ""
-			if len(relays) > 0 {
-				got = string(relays[0].Kind) + " by " + relays[0].Performer.Name + " in " + relays[0].Routine
-			}
-			if got != tt.want {
-				t.Errorf("got %q, want %q", got, tt.want)
-			}
+			assertRelay(t, project, tt.within, artifact.Handover{Through: tt.through, Position: tt.position}, tt.want)
 		})
+	}
+}
+
+// assertRelay checks that the first relay of the handover within an Artifact renders as want, or
+// that there is none when want is empty.
+func assertRelay(t *testing.T, project *artifact.Project, within *artifact.Artifact, handover artifact.Handover, want string) {
+	t.Helper()
+	relays := project.Relays(within, handover)
+	got := ""
+	if len(relays) > 0 {
+		performer := relays[0].Performer
+		got = string(relays[0].Kind) + " by " + performer.Name + " in " + relays[0].Routine
+	}
+	if got != want {
+		t.Errorf("got %q, want %q", got, want)
 	}
 }
 
@@ -482,10 +516,7 @@ func TestProject_LocateBeyondFields(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			possession, found := project.Locate(tt.within, tt.access)
-			if got := labelOf(possession, found); got != tt.want {
-				t.Errorf("got %q, want %q", got, tt.want)
-			}
+			assertLocated(t, project, tt.within, tt.access, tt.want)
 		})
 	}
 }
@@ -519,7 +550,8 @@ func TestProject_RelaysFollowAParameterPassedOn(t *testing.T) {
 		relays := project.Relays(shop, artifact.Handover{Through: call(name), Position: 0})
 		seen := make([]string, 0, len(relays))
 		for _, relay := range relays {
-			seen = append(seen, fmt.Sprintf("%s by %q in %s", relay.Kind, relay.Performer.Name, relay.Routine))
+			performer := relay.Performer
+			seen = append(seen, fmt.Sprintf("%s by %q in %s", relay.Kind, performer.Name, relay.Routine))
 		}
 		return strings.Join(seen, "; ")
 	}
@@ -532,5 +564,35 @@ func TestProject_RelaysFollowAParameterPassedOn(t *testing.T) {
 	}
 	if got := render("lost"); got != "" {
 		t.Errorf("a parameter passed to an unknown function is not followed, got %s", got)
+	}
+}
+
+func TestIntakes_AllYieldsEveryIntakeInOrder(t *testing.T) {
+	intakes := artifact.Intakes{
+		{Position: 1, Kind: artifact.HandlingIteration},
+		{Position: 0, Kind: artifact.HandlingMutation, Via: artifact.Named("", "byPrice")},
+		{Position: 1, Kind: artifact.HandlingIteration},
+	}
+	var got []artifact.Intake
+	for intake := range intakes.All() {
+		got = append(got, intake)
+	}
+	if fmt.Sprint(got) != fmt.Sprint([]artifact.Intake(intakes)) {
+		t.Errorf("got %+v, want every intake in the order it was recorded: %+v", got, intakes)
+	}
+}
+
+func TestForwards_AllYieldsEveryForwardInOrder(t *testing.T) {
+	forwards := artifact.Forwards{
+		{Position: 1, Through: artifact.Access{Root: artifact.Named("", "order")}, To: 0},
+		{Position: 0, Through: artifact.Access{Root: artifact.Named("", "Cart")}, To: artifact.ReceiverPosition},
+		{Position: 1, Through: artifact.Access{Root: artifact.Named("", "order")}, To: 0},
+	}
+	var got []artifact.Forward
+	for forward := range forwards.All() {
+		got = append(got, forward)
+	}
+	if fmt.Sprint(got) != fmt.Sprint([]artifact.Forward(forwards)) {
+		t.Errorf("got %+v, want every forward in the order it was recorded: %+v", got, forwards)
 	}
 }

@@ -75,10 +75,10 @@ func inspectedMeasures(t *testing.T) *artifact.Artifact {
 
 func TestInspect_CountsLinesOfCode(t *testing.T) {
 	art := inspectedMeasures(t)
-	linesOf := func(name string) int { return findBehavior(t, art, name).Body.Lines }
+	linesOf := func(name string) int { return linesIn(findBehavior(t, art, name).Body) }
 
 	t.Run("SIZE-01 comment-only and blank lines inside a type are left out, field doc comments included", func(t *testing.T) {
-		if got := art.Contents.Types[0].LineCount; got != 4 {
+		if got := typesIn(art)[0].LineCount; got != 4 {
 			t.Errorf("got %d lines for Cart, want 4", got)
 		}
 	})

@@ -275,12 +275,18 @@ func assertBreaches(t *testing.T, got []collections.Breach, want []string) {
 		t.Fatalf("got %d breach(es), want %d: %+v", len(got), len(want), guidances(got))
 	}
 	for i, fragment := range want {
-		if got[i].At.Line == 0 {
-			t.Errorf("breach %d: missing location", i)
-		}
-		if !strings.Contains(got[i].Guidance(), fragment) {
-			t.Errorf("breach %d: guidance %q does not contain %q", i, got[i].Guidance(), fragment)
-		}
+		assertBreach(t, i, got[i], fragment)
+	}
+}
+
+// assertBreach checks that the breach at position has a location and a guidance holding fragment.
+func assertBreach(t *testing.T, position int, breach collections.Breach, fragment string) {
+	t.Helper()
+	if breach.At.Line == 0 {
+		t.Errorf("breach %d: missing location", position)
+	}
+	if !strings.Contains(breach.Guidance(), fragment) {
+		t.Errorf("breach %d: guidance %q does not contain %q", position, breach.Guidance(), fragment)
 	}
 }
 

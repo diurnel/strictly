@@ -11,6 +11,7 @@ import (
 	"github.com/diurnel/strictly/governance/axioms/calisthenics/collections"
 	"github.com/diurnel/strictly/governance/axioms/calisthenics/indentation"
 	"github.com/diurnel/strictly/governance/axioms/demeter/trust"
+	"github.com/diurnel/strictly/governance/compliance/auditing/verdict"
 )
 
 func TestConduct_SeesControlFlowInsideClausesAndClosures(t *testing.T) {
@@ -555,15 +556,22 @@ func Leading(o *Order, resp *http.Response) string {
 // guided audits target for one axiom and renders each violation as "file:line guidance".
 func guided(t *testing.T, root, target, axiom string) []string {
 	t.Helper()
-	var rendered []string
-	for _, v := range judge(t, root, target, axiom).Violations() {
-		if v.Axiom != axiom {
-			continue
-		}
-		rel, _ := filepath.Rel(root, v.At.Path)
-		rendered = append(rendered, fmt.Sprintf("%s:%d %s", filepath.ToSlash(rel), v.At.Line, v.Guidance))
+	violations := judge(t, root, target, axiom).Violations()
+	rendered := make([]string, 0, len(violations))
+	for _, v := range violations {
+		rendered = append(rendered, guidedLineOf(root, v, axiom)...)
 	}
 	return rendered
+}
+
+// guidedLineOf renders a violation of an axiom as "file:line guidance", and any other violation as
+// nothing.
+func guidedLineOf(root string, violation verdict.Violation, axiom string) []string {
+	if violation.Axiom != axiom {
+		return nil
+	}
+	rel, _ := filepath.Rel(root, violation.At.Path)
+	return []string{fmt.Sprintf("%s:%d %s", filepath.ToSlash(rel), violation.At.Line, violation.Guidance)}
 }
 
 func TestConduct_TrainWreckJudgesOnlyWhatIsAskedOfTheProject(t *testing.T) {
@@ -1523,4 +1531,56 @@ func TestConduct_SmallEntitiesCountsTheMethodsOfThePackage(t *testing.T) {
 			t.Errorf("got %q, want [%q]", reported, want)
 		}
 	})
+}
+
+// filterHelpersTestSource declares, in a test file, a fluent builder and a customer with a wallet
+// that another test file of its package uses.
+const filterHelpersTestSource = `package ledger
+
+type Filter struct{ active bool }
+
+func (f *Filter) Active() *Filter { f.active = true; return f }
+func (f *Filter) Recent() *Filter { return f }
+func (f *Filter) Count() int      { return 0 }
+
+type Wallet struct{}
+
+func (w *Wallet) Money() int { return 0 }
+
+type Customer struct{}
+
+func (c *Customer) Wallet() *Wallet { return nil }
+`
+
+// filterTestSource chains the fluent builder, which train-wreck allows once it knows Filter, and
+// reaches through the customer into the wallet, which it never allows.
+const filterTestSource = `package ledger
+
+func count(f *Filter) int { return f.Active().Recent().Count() }
+func money(c *Customer) int { return c.Wallet().Money() }
+`
+
+// assertNeedsTheHelpers checks that, without helpers_test.go, train-wreck reports both count and
+// money in the test file of lone.
+func assertNeedsTheHelpers(t *testing.T, lone string) {
+	t.Helper()
+	if got := found(t, lone, "ledger/ledger_test.go", trust.Axiom); len(got) != 2 {
+		t.Fatalf("without helpers_test.go: got %v, want count and money reported: the fixture needs the helper types", got)
+	}
+}
+
+func TestConduct_ResolvesTypesDeclaredInAnotherTestFile(t *testing.T) {
+	for under, config := range map[string]string{
+		"its own tests: true": "axioms:\n  demeter/train-wreck:\n    tests: true\n",
+		"the top tests: true": "tests: true\n",
+	} {
+		t.Run("TEST-14 train-wreck resolves a type declared in helpers_test.go under "+under, func(t *testing.T) {
+			files := map[string]string{"go.mod": goMod, "ledger/ledger.go": "package ledger\n", "ledger/ledger_test.go": filterTestSource, "ledger/.strictly.yaml": config}
+			lone := project(t, files)
+			files["ledger/helpers_test.go"] = filterHelpersTestSource
+			root := project(t, files)
+			assertNeedsTheHelpers(t, lone)
+			assertViolations(t, found(t, root, "ledger/ledger_test.go", trust.Axiom), "ledger/ledger_test.go:4 demeter/train-wreck")
+		})
+	}
 }

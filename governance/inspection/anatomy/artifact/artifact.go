@@ -300,6 +300,11 @@ func (a *Artifact) IsGenerated() bool {
 	return a.Role.Generated
 }
 
+// IsTest reports whether the file is a test of the project.
+func (a *Artifact) IsTest() bool {
+	return a.Role.Test
+}
+
 // counted reports whether the file counts toward the size of its package and of its types.
 func (a *Artifact) counted() bool {
 	return a.Role.counted()

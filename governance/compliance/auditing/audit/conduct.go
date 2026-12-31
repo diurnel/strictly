@@ -26,6 +26,10 @@ type Scope struct {
 	FailOn     verdict.Severity // The mildest severity that rejects; the zero value fails on errors only
 }
 
+// ErrNothingEnforced is the error of an audit under which no axiom is enforced: it reads no file,
+// as there is nothing to judge it with, and issues no Verdict.
+var ErrNothingEnforced = errors.New("no axiom is enabled: nothing can be judged")
+
 // Conduct walks the target scope (file, directory, or repository) and issues a Verdict.
 // The Charter found for the target decides which axioms apply and how strictly;
 // an explicit axiom selection in the Scope adds to it.
@@ -49,8 +53,12 @@ func (s Scope) recognize() error {
 }
 
 // judgeUnder audits the Scope under the terms of a Charter: what it names, or, when it asks for
-// the new Violations only, the whole target before and after the change.
+// the new Violations only, the whole target before and after the change. When no axiom is
+// enforced it reads nothing and compares nothing, whatever the Diff asks.
 func (s Scope) judgeUnder(terms *charter.Charter) (verdict.Verdict, error) {
+	if !s.Axioms.enforcesAny(terms) {
+		return verdict.Verdict{}, ErrNothingEnforced
+	}
 	if s.Diff.NewOnly {
 		return s.judgeChange(terms)
 	}
@@ -59,7 +67,8 @@ func (s Scope) judgeUnder(terms *charter.Charter) (verdict.Verdict, error) {
 
 // judge audits what the Scope names under the terms of a Charter.
 func (s Scope) judge(terms *charter.Charter) (verdict.Verdict, error) {
-	covered := coverage{terms: terms}
+	enforced := s.Axioms.enforcing(terms)
+	covered := coverage{admission: terms.Admission(enforced)}
 	files, err := s.Diff.files(covered, s.TargetPath)
 	if err != nil {
 		return verdict.Verdict{}, err
@@ -69,7 +78,7 @@ func (s Scope) judge(terms *charter.Charter) (verdict.Verdict, error) {
 		return verdict.Verdict{}, err
 	}
 
-	axioms := newDocket(s.Axioms.enforcing(terms), terms, custody)
+	axioms := newDocket(jurisdiction{enforced: enforced, terms: terms}, terms, custody)
 	heard := axioms.inspect(files)
 	if len(files) > 0 && heard.judgedNothing() {
 		return verdict.Verdict{}, fmt.Errorf("nothing to inspect in %s: every Go file found is generated", s.TargetPath)
@@ -116,14 +125,21 @@ func absolute(path string) string {
 	return resolved
 }
 
-// coverage is which files of the project an audit reads, as the Charter of the audit admits them.
+// coverageUnder is which files of the project the audit of the Scope reads under the terms of a
+// Charter.
+func (s Scope) coverageUnder(terms *charter.Charter) coverage {
+	return coverage{admission: terms.Admission(s.Axioms.enforcing(terms))}
+}
+
+// coverage is which files of the project an audit reads, as the Charter of the audit admits them
+// for the axioms it enforces.
 type coverage struct {
-	terms *charter.Charter
+	admission charter.Admission
 }
 
 // admits reports whether a file name is one the audit reads.
 func (c coverage) admits(name string) bool {
-	return c.terms.Admits(kindOf(name))
+	return c.admission.Admits(kindOf(name))
 }
 
 // kindOf tells what a file is to the audit by its name.
@@ -145,7 +161,7 @@ func (c coverage) discover(root string) ([]string, error) {
 		return nil, err
 	}
 	if len(files) == 0 {
-		return nil, fmt.Errorf("nothing to inspect in %s: %s", root, c.terms.Sought())
+		return nil, fmt.Errorf("nothing to inspect in %s: %s", root, c.admission.Sought())
 	}
 	return files, nil
 }
@@ -244,6 +260,11 @@ func (a Axioms) enforcing(terms *charter.Charter) func(string) bool {
 	return func(axiom string) bool {
 		return a.Enabled.selects(axiom) || terms.Enables(axiom)
 	}
+}
+
+// enforcesAny reports whether an audit under the terms of a Charter enforces at least one axiom.
+func (a Axioms) enforcesAny(terms *charter.Charter) bool {
+	return slices.ContainsFunc(catalog.AvailableAxioms(), a.enforcing(terms))
 }
 
 func byLocation(first, second verdict.Violation) int {

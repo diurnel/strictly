@@ -77,8 +77,14 @@ func TestDetect_ReportsEveryElseOfAChain(t *testing.T) {
 		t.Fatalf("got %d breaches, want 3: %+v", len(got), got)
 	}
 	for i, line := range []int{3, 5, 7} {
-		if got[i].At.Line != line {
-			t.Errorf("breach %d at line %d, want %d", i, got[i].At.Line, line)
-		}
+		assertLine(t, i, got[i], line)
+	}
+}
+
+// assertLine checks that the breach at position is reported at line.
+func assertLine(t *testing.T, position int, breach branching.Breach, line int) {
+	t.Helper()
+	if breach.At.Line != line {
+		t.Errorf("breach %d at line %d, want %d", position, breach.At.Line, line)
 	}
 }

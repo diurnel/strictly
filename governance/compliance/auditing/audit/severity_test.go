@@ -53,6 +53,24 @@ func TestConduct_GradesEachViolationAsTheCharterSays(t *testing.T) {
 	}
 }
 
+func TestConduct_GradesTestFilesAsProduction(t *testing.T) {
+	t.Run("TEST-07 a violation in a test file carries the severity its axiom has for production", func(t *testing.T) {
+		root := project(t, map[string]string{
+			"go.mod":               goMod,
+			"ledger/label.go":      labelSource,
+			"ledger/label_test.go": labelSource,
+			".strictly.yaml":       "axioms:\n  calisthenics/no-else:\n    severity: warning\n    tests: true\n",
+		})
+		judgment, err := audit.Conduct(audit.Scope{TargetPath: root})
+		if err != nil {
+			t.Fatalf("unexpected audit error: %v", err)
+		}
+		if got := graded(root, judgment); got != "ledger/label.go:6:warning ledger/label_test.go:6:warning" {
+			t.Errorf("got %q, want the else in the test file graded as the one in production", got)
+		}
+	})
+}
+
 func TestConduct_GradesByTheSpecificationWithoutACharter(t *testing.T) {
 	root := project(t, map[string]string{"go.mod": goMod, "ledger/label.go": labelSource})
 	judgment, err := audit.Conduct(audit.Scope{TargetPath: root})
@@ -79,16 +97,23 @@ func TestConduct_GradesTheNewViolationsOfAChange(t *testing.T) {
 	mustCreate(t, root, "ledger/label.go", labelSource)
 
 	for threshold, rejected := range map[verdict.Severity]bool{verdict.Error: false, verdict.Warning: true} {
-		judgment, err := audit.Conduct(audit.Scope{TargetPath: root, Diff: audit.Diff{NewOnly: true}, FailOn: threshold})
-		if err != nil {
-			t.Fatalf("unexpected audit error: %v", err)
-		}
-		if got := graded(root, judgment); got != "ledger/label.go:6:warning" {
-			t.Errorf("fail on %v: got %q, want only the new warning", threshold, got)
-		}
-		if judgment.IsRejected() != rejected {
-			t.Errorf("fail on %v: got %q, want rejected %v", threshold, judgment.Summary(0), rejected)
-		}
+		assertGradesTheNewWarning(t, root, threshold, rejected)
+	}
+}
+
+// assertGradesTheNewWarning checks that the audit of what changed in root, failing at threshold,
+// reports only the new warning and is rejected exactly when rejected is true.
+func assertGradesTheNewWarning(t *testing.T, root string, threshold verdict.Severity, rejected bool) {
+	t.Helper()
+	judgment, err := audit.Conduct(audit.Scope{TargetPath: root, Diff: audit.Diff{NewOnly: true}, FailOn: threshold})
+	if err != nil {
+		t.Fatalf("unexpected audit error: %v", err)
+	}
+	if got := graded(root, judgment); got != "ledger/label.go:6:warning" {
+		t.Errorf("fail on %v: got %q, want only the new warning", threshold, got)
+	}
+	if judgment.IsRejected() != rejected {
+		t.Errorf("fail on %v: got %q, want rejected %v", threshold, judgment.Summary(0), rejected)
 	}
 }
 
