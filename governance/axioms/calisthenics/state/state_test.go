@@ -9,11 +9,11 @@ import (
 )
 
 func structOf(name string, fields ...string) artifact.TypeSpec {
-	spec := artifact.TypeSpec{Name: name, Definition: artifact.Definition{Underlying: artifact.Reference{Shape: artifact.ShapeStruct}}}
+	declared := make(artifact.Fields, 0, len(fields))
 	for _, field := range fields {
-		spec.Definition.Fields = append(spec.Definition.Fields, artifact.FieldSpec{Name: field})
+		declared = append(declared, artifact.FieldSpec{Name: field})
 	}
-	return spec
+	return artifact.TypeSpec{Name: name, Definition: artifact.Definition{Underlying: artifact.Reference{Shape: artifact.ShapeStruct}, Fields: declared}}
 }
 
 func TestDetect(t *testing.T) {

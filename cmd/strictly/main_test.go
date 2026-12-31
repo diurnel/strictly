@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/diurnel/strictly/governance/compliance/auditing/audit"
+	"github.com/diurnel/strictly/governance/compliance/auditing/catalog"
 )
 
 const cartSource = `package cart
@@ -28,20 +29,25 @@ func workspace(t *testing.T, files map[string]string) string {
 	root := t.TempDir()
 	files["go.mod"] = "module example.com/shop\n\ngo 1.27\n"
 	for name, content := range files {
-		path := filepath.Join(root, filepath.FromSlash(name))
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		writeFile(t, filepath.Join(root, filepath.FromSlash(name)), content)
 	}
 	return root
 }
 
-func execute(args ...string) (code int, stdout, stderr string) {
+// writeFile writes content at path, creating its directory, and stops the test on a failure.
+func writeFile(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func execute(arguments ...string) (code int, stdout, stderr string) {
 	var out, errs bytes.Buffer
-	code = run(args, &out, &errs)
+	code = run(arguments, &out, &errs)
 	return code, out.String(), errs.String()
 }
 
@@ -78,16 +84,24 @@ func TestParseCheck(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			asked, err := parseCheck(tt.args)
-			scope := asked.scope
-			got := fmt.Sprintf("%s %v %s %v %s %s %s", scope.TargetPath, scope.Axioms.Enabled, asked.format, scope.Axioms.Only, modeOf(scope.Diff), scope.Diff.Since, scope.FailOn)
-			if err != nil {
-				got = "error: " + err.Error()
-			}
-			if !strings.HasPrefix(got, tt.want) {
-				t.Errorf("got %q, want prefix %q", got, tt.want)
-			}
+			assertParses(t, tt.args, tt.want)
 		})
+	}
+}
+
+// assertParses checks that the request parseCheck reads from arguments, or its error, renders with
+// the prefix want.
+func assertParses(t *testing.T, arguments []string, want string) {
+	t.Helper()
+	asked, err := parseCheck(arguments)
+	scope := asked.scope
+	axioms, diff := scope.Axioms, scope.Diff
+	got := fmt.Sprintf("%s %v %s %v %s %s %s", scope.TargetPath, axioms.Enabled, asked.format, axioms.Only, modeOf(diff), diff.Since, scope.FailOn)
+	if err != nil {
+		got = "error: " + err.Error()
+	}
+	if !strings.HasPrefix(got, want) {
+		t.Errorf("got %q, want prefix %q", got, want)
 	}
 }
 
@@ -175,11 +189,17 @@ func TestRun_Check(t *testing.T) {
 			{"unknown"},
 			{},
 		} {
-			if code, stdout, stderr := execute(args...); code != 2 || stderr == "" || stdout != "" {
-				t.Errorf("%v: got code %d, stdout %q, stderr %q", args, code, stdout, stderr)
-			}
+			assertUsageError(t, args)
 		}
 	})
+}
+
+// assertUsageError checks that a command line exits 2 with an error on stderr and nothing on stdout.
+func assertUsageError(t *testing.T, arguments []string) {
+	t.Helper()
+	if code, stdout, stderr := execute(arguments...); code != 2 || stderr == "" || stdout != "" {
+		t.Errorf("%v: got code %d, stdout %q, stderr %q", arguments, code, stdout, stderr)
+	}
 }
 
 // labelSource holds one else, a violation of calisthenics/no-else.
@@ -231,9 +251,7 @@ func TestRun_CheckGradesEachViolation(t *testing.T) {
 			"[warning] [calisthenics/no-else] " + filepath.Join(all, "ledger", "label.go") + ":6:",
 			"REJECTED: 1 error(s), 1 warning(s), 1 notice(s) across 3 artifact(s)",
 		} {
-			if !strings.Contains(stdout, want) {
-				t.Errorf("stdout lacks %q:\n%s", want, stdout)
-			}
+			assertPrinted(t, stdout, want)
 		}
 		if code != 1 {
 			t.Errorf("got code %d, want an error to reject", code)
@@ -271,10 +289,7 @@ func TestRun_CheckGradesEachViolation(t *testing.T) {
 
 	t.Run("--fail-on-warning is --fail-on=warning", func(t *testing.T) {
 		for _, args := range [][]string{{"--fail-on-warning"}, {"--fail-on=warning", "--fail-on-warning"}} {
-			code, stdout, _ := execute(append([]string{"check", lenient}, args...)...)
-			if code != 1 || !strings.Contains(stdout, "REJECTED: 0 error(s), 1 warning(s), 1 notice(s) across 2 artifact(s)") {
-				t.Errorf("%v: got code %d, stdout %q", args, code, stdout)
-			}
+			assertRejectsTheWarning(t, lenient, args)
 		}
 		code, stdout, _ := execute("check", lenient, "--fail-on-warning", "--only=calisthenics/one-level-indentation")
 		if code != 0 || !strings.Contains(stdout, " with 0 error(s), 0 warning(s), 1 notice(s).") {
@@ -288,6 +303,24 @@ func TestRun_CheckGradesEachViolation(t *testing.T) {
 			t.Errorf("got code %d, stdout %q, stderr %q", code, stdout, stderr)
 		}
 	})
+}
+
+// assertPrinted checks that stdout holds want.
+func assertPrinted(t *testing.T, stdout, want string) {
+	t.Helper()
+	if !strings.Contains(stdout, want) {
+		t.Errorf("stdout lacks %q:\n%s", want, stdout)
+	}
+}
+
+// assertRejectsTheWarning checks that the audit of lenient with flags rejects its one
+// warning.
+func assertRejectsTheWarning(t *testing.T, lenient string, flags []string) {
+	t.Helper()
+	code, stdout, _ := execute(append([]string{"check", lenient}, flags...)...)
+	if code != 1 || !strings.Contains(stdout, "REJECTED: 0 error(s), 1 warning(s), 1 notice(s) across 2 artifact(s)") {
+		t.Errorf("%v: got code %d, stdout %q", flags, code, stdout)
+	}
 }
 
 const transferSource = "package ledger\n\nfunc Transfer(from, to string) {}\n"
@@ -323,6 +356,198 @@ func TestRun_CheckGradesWrapPrimitivesAsWarnings(t *testing.T) {
 	})
 }
 
+// chainedLabelSource holds an else and a chain three hops deep through the interfaces of walkerSource.
+const chainedLabelSource = `package cart
+
+func label(a Walker, size int) string {
+	a.B().C().D()
+	if size > 9 {
+		return "big"
+	} else {
+		return "small"
+	}
+}
+`
+
+const walkerSource = `package cart
+
+type Walker interface{ B() Bee }
+type Bee interface{ C() Sea }
+type Sea interface{ D() }
+`
+
+// splitTestsCharter has no-else judge test files and train-wreck leave them out.
+const splitTestsCharter = `axioms:
+  calisthenics/no-else:
+    tests: true
+  demeter/train-wreck:
+    tests: false
+`
+
+// errorsIn renders each error the agent format printed as "path:line axiom", with the path
+// relative to root.
+func errorsIn(root, stdout string) []string {
+	var reported []string
+	for line := range strings.SplitSeq(strings.TrimSpace(stdout), "\n") {
+		location, axiom, _ := strings.Cut(strings.TrimPrefix(line, root+string(filepath.Separator)), "|error|")
+		name, _, _ := strings.Cut(axiom, "|")
+		reported = append(reported, filepath.ToSlash(location)+" "+name)
+	}
+	return reported
+}
+
+func TestRun_CheckJudgesTestFilesPerAxiom(t *testing.T) {
+	root := workspace(t, map[string]string{
+		"cart/cart.go":      chainedLabelSource,
+		"cart/cart_test.go": chainedLabelSource,
+		"cart/walker.go":    walkerSource,
+		".strictly.yaml":    splitTestsCharter,
+	})
+
+	t.Run("TEST-06 no-else judges the test file and train-wreck leaves it out", func(t *testing.T) {
+		code, stdout, stderr := execute("check", root, "--format=agent")
+		reported := errorsIn(root, stdout)
+		want := []string{
+			"cart/cart.go:4 demeter/train-wreck",
+			"cart/cart.go:7 calisthenics/no-else",
+			"cart/cart_test.go:7 calisthenics/no-else",
+		}
+		if code != 1 || stderr != "" || strings.Join(reported, "\n") != strings.Join(want, "\n") {
+			t.Errorf("got code %d, stderr %q, violations:\n%s\nwant code 1 and:\n%s",
+				code, stderr, strings.Join(reported, "\n"), strings.Join(want, "\n"))
+		}
+	})
+}
+
+func TestRun_CheckRejectsTestsThatIsNotABoolean(t *testing.T) {
+	for written, reported := range map[string]string{
+		"maybe":  "!!str `maybe`",
+		"1":      "!!int `1`",
+		`"true"`: "!!str `true`",
+		"[true]": "!!seq",
+	} {
+		t.Run("TEST-08 tests: "+written+" under an axiom exits 2 with the YAML error", func(t *testing.T) {
+			assertRejectsTests(t, written, reported)
+		})
+	}
+}
+
+// assertRejectsTests writes tests under train-wreck, on the second line of its entry, beside a
+// source file that breaks train-wreck, and checks that the audit judges nothing and exits 2.
+func assertRejectsTests(t *testing.T, written, reported string) {
+	t.Helper()
+	root := workspace(t, map[string]string{
+		"cart/cart.go":   chainedLabelSource,
+		"cart/walker.go": walkerSource,
+		".strictly.yaml": "axioms:\n  demeter/train-wreck:\n    max_depth: 2\n    tests: " + written + "\n",
+	})
+	want := "audit error: " + filepath.Join(root, ".strictly.yaml") + ": axiom demeter/train-wreck: yaml: unmarshal errors:\n" +
+		"  line 2: cannot unmarshal " + reported + " into bool\n"
+	code, stdout, stderr := execute("check", root)
+	if code != 2 || stdout != "" || stderr != want {
+		t.Errorf("got code %d, stdout %q, stderr %q; want code 2, no stdout, stderr %q", code, stdout, stderr, want)
+	}
+}
+
+func TestRun_CheckGradesTestFilesAsProduction(t *testing.T) {
+	root := workspace(t, map[string]string{
+		"ledger/clean.go":      "package ledger\n\nfunc Clean() {}\n",
+		"ledger/label_test.go": labelSource,
+		".strictly.yaml":       "axioms:\n  calisthenics/no-else:\n    severity: warning\n    tests: true\n",
+	})
+	warned := "[warning] [calisthenics/no-else] " + filepath.Join(root, "ledger", "label_test.go") + ":6:"
+
+	t.Run("TEST-07 an else in a test file prints as a warning and approves without --fail-on", func(t *testing.T) {
+		code, stdout, _ := execute("check", root)
+		if code != 0 || !strings.Contains(stdout, warned) || !strings.Contains(stdout, " with 0 error(s), 1 warning(s), 0 notice(s).") {
+			t.Errorf("got code %d, stdout %q; want 0 with the warning at the test file", code, stdout)
+		}
+	})
+
+	t.Run("TEST-07 an else in a test file rejects with --fail-on=warning", func(t *testing.T) {
+		code, stdout, _ := execute("check", root, "--fail-on=warning")
+		if code != 1 || !strings.Contains(stdout, warned) || !strings.Contains(stdout, "REJECTED: 0 error(s), 1 warning(s), 0 notice(s)") {
+			t.Errorf("got code %d, stdout %q; want 1 with the warning at the test file", code, stdout)
+		}
+	})
+}
+
+// leftOutHint is what the audit says it looked for when it reads no test file.
+const leftOutHint = "no Go file found (test files are left out unless `tests: true` is set in .strictly.yaml, at the top or under an axiom)"
+
+// enforcedLeaveTestsOut sets tests: false on each axiom enforced by default, under the top tests: true.
+const enforcedLeaveTestsOut = `tests: true
+axioms:
+  demeter/train-wreck:
+    tests: false
+  calisthenics/one-level-indentation:
+    tests: false
+  calisthenics/first-class-collections:
+    tests: false
+  calisthenics/no-else:
+    tests: false
+`
+
+// emptyHanded writes a repository whose targets hold no Go file the audit reads unless it reads
+// tests: an empty directory, a directory with no Go file, and a directory with only a test file.
+// The .git directory marks the root, where the configuration of every target inside it is found.
+func emptyHanded(t *testing.T, config string) string {
+	t.Helper()
+	root := workspace(t, map[string]string{"docs/README.md": "# no code\n", "onlytests/a_test.go": labelSource, ".strictly.yaml": config})
+	for _, directory := range []string{".git", "empty"} {
+		makeDirectory(t, filepath.Join(root, directory))
+	}
+	return root
+}
+
+// makeDirectory creates the directory at path and stops the test on a failure.
+func makeDirectory(t *testing.T, path string) {
+	t.Helper()
+	if err := os.Mkdir(path, 0o755); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// assertNothingToInspect checks that the audit of a target refuses it, saying what it looked for,
+// and exits 2.
+func assertNothingToInspect(t *testing.T, target, sought string) {
+	t.Helper()
+	want := "audit error: nothing to inspect in " + target + ": " + sought + "\n"
+	if code, stdout, stderr := execute("check", target); code != 2 || stdout != "" || stderr != want {
+		t.Errorf("got code %d, stdout %q, stderr %q; want code 2 and stderr %q", code, stdout, stderr, want)
+	}
+}
+
+func TestRun_CheckSaysWhyNothingWasFound(t *testing.T) {
+	leftOut := emptyHanded(t, "")
+	for _, target := range []string{"empty", "docs", "onlytests", "onlytests/a_test.go", "docs/README.md"} {
+		t.Run("TEST-17 "+target+" with no axiom judging tests prints the hint and exits 2", func(t *testing.T) {
+			assertNothingToInspect(t, filepath.Join(leftOut, filepath.FromSlash(target)), leftOutHint)
+		})
+	}
+
+	t.Run("TEST-17 a missing path fails with the error of the file system, before any hint", func(t *testing.T) {
+		code, stdout, stderr := execute("check", filepath.Join(leftOut, "missing"))
+		if code != 2 || stdout != "" || !strings.Contains(stderr, "no such file or directory") || strings.Contains(stderr, "no Go file found") {
+			t.Errorf("got code %d, stdout %q, stderr %q", code, stdout, stderr)
+		}
+	})
+
+	cutOff := emptyHanded(t, enforcedLeaveTestsOut)
+	for _, target := range []string{"onlytests", "onlytests/a_test.go"} {
+		t.Run("TEST-18 "+target+" under the top tests: true with every enforced axiom at tests: false prints the hint", func(t *testing.T) {
+			assertNothingToInspect(t, filepath.Join(cutOff, filepath.FromSlash(target)), leftOutHint)
+		})
+	}
+
+	judging := emptyHanded(t, "tests: true\n")
+	for _, target := range []string{"empty", "docs", "docs/README.md"} {
+		t.Run("TEST-22 "+target+" with an axiom judging tests prints no hint", func(t *testing.T) {
+			assertNothingToInspect(t, filepath.Join(judging, filepath.FromSlash(target)), "no Go file found")
+		})
+	}
+}
+
 func TestRun_AxiomsAndExplain(t *testing.T) {
 	code, listed, _ := execute("axioms")
 	if code != 0 || !strings.Contains(listed, "demeter/train-wreck\n") {
@@ -349,11 +574,117 @@ func TestRun_RefusesSizeLimitsThatAllowNothing(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			root := workspace(t, map[string]string{"clean/clean.go": "package clean\n\nfunc Clean() {}\n", ".strictly.yaml": tt.charter})
-			code, stdout, stderr := execute("check", root)
-			if code != 2 || stdout != "" || !strings.Contains(stderr, "must be at least 1, got 0") {
-				t.Errorf("got code %d, stdout %q, stderr %q", code, stdout, stderr)
-			}
+			assertRefusesLimits(t, tt.charter)
 		})
+	}
+}
+
+// assertRefusesLimits checks that the audit of a clean project under charter refuses its limits
+// and exits 2.
+func assertRefusesLimits(t *testing.T, charter string) {
+	t.Helper()
+	root := workspace(t, map[string]string{"clean/clean.go": "package clean\n\nfunc Clean() {}\n", ".strictly.yaml": charter})
+	code, stdout, stderr := execute("check", root)
+	if code != 2 || stdout != "" || !strings.Contains(stderr, "must be at least 1, got 0") {
+		t.Errorf("got code %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+}
+
+// unjudgedWarning is what the human format writes to stderr when no axiom is enabled.
+const unjudgedWarning = "warning: no axiom is enabled: nothing can be judged\n"
+
+// unjudgedLine is what the agent format writes to stdout about a target when no axiom is enabled.
+func unjudgedLine(target string) string {
+	return target + ":1|warning|audit/unjudged|no axiom is enabled: nothing can be judged\n"
+}
+
+// noAxiomEnabled sets enabled: false on each of the axioms, after the top lines of a configuration.
+func noAxiomEnabled(top string) string {
+	var config strings.Builder
+	config.WriteString(top + "axioms:\n")
+	for _, axiom := range catalog.AvailableAxioms() {
+		config.WriteString("  " + axiom + ":\n    enabled: false\n")
+	}
+	return config.String()
+}
+
+// disabledProject writes a.go and a_test.go under a configuration, in a directory that is not a
+// Git repository.
+func disabledProject(t *testing.T, config string) string {
+	t.Helper()
+	return workspace(t, map[string]string{"a.go": labelSource, "a_test.go": labelSource, ".strictly.yaml": config})
+}
+
+// assertStreams checks the exit code and both streams of a command line.
+func assertStreams(t *testing.T, arguments []string, wantStdout, wantStderr string) {
+	t.Helper()
+	if code, stdout, stderr := execute(arguments...); code != 0 || stdout != wantStdout || stderr != wantStderr {
+		t.Errorf("%v: got code %d, stdout %q, stderr %q; want code 0, stdout %q, stderr %q", arguments, code, stdout, stderr, wantStdout, wantStderr)
+	}
+}
+
+func TestRun_CheckWarnsWhenNoAxiomIsEnabled(t *testing.T) {
+	root := disabledProject(t, noAxiomEnabled(""))
+
+	t.Run("TEST-23 every axiom disabled, with a.go and a_test.go, prints only the warning to stderr and exits 0", func(t *testing.T) {
+		assertStreams(t, []string{"check", root}, "", unjudgedWarning)
+		assertStreams(t, []string{"check", root, "--format=human"}, "", unjudgedWarning)
+	})
+
+	t.Run("TEST-24 the agent format prints one audit/unjudged line about the target as written", func(t *testing.T) {
+		assertStreams(t, []string{"check", root, "--format=agent"}, unjudgedLine(root), "")
+	})
+
+	t.Run("TEST-24 the agent format writes . for the target when none is given, and ./ as written", func(t *testing.T) {
+		t.Chdir(root)
+		assertStreams(t, []string{"check", "--format=agent"}, unjudgedLine("."), "")
+		assertStreams(t, []string{"check", ".", "--format=agent"}, unjudgedLine("."), "")
+		assertStreams(t, []string{"check", "./", "--format=agent"}, unjudgedLine("./"), "")
+	})
+
+	disabled := "  calisthenics/no-else:\n    enabled: false\n"
+	configurations := []struct{ name, config string }{
+		{"the top tests: true", noAxiomEnabled("tests: true\n")},
+		{"the top tests: false", noAxiomEnabled("tests: false\n")},
+		{"no tests anywhere", noAxiomEnabled("")},
+		{"tests: true under a disabled axiom", strings.Replace(noAxiomEnabled(""), disabled, disabled+"    tests: true\n", 1)},
+	}
+	for _, tt := range configurations {
+		t.Run("TEST-25 "+tt.name+" still prints the warning in both formats", func(t *testing.T) {
+			written := disabledProject(t, tt.config)
+			assertStreams(t, []string{"check", written}, "", unjudgedWarning)
+			assertStreams(t, []string{"check", written, "--format=agent"}, unjudgedLine(written), "")
+		})
+	}
+
+	for _, diff := range []string{"--diff", "--diff=files", "--diff=new"} {
+		t.Run("TEST-26 "+diff+" outside a Git repository warns instead of failing on Git, in both formats", func(t *testing.T) {
+			assertStreams(t, []string{"check", root, diff}, "", unjudgedWarning)
+			assertStreams(t, []string{"check", root, diff, "--format=agent"}, unjudgedLine(root), "")
+		})
+	}
+
+	failures := []struct {
+		name      string
+		config    string
+		arguments []string
+	}{
+		{"TEST-23 an invalid configuration still exits 2", noAxiomEnabled("tests: maybe\n"), nil},
+		{"TEST-23 an unknown axiom still exits 2", noAxiomEnabled(""), []string{"--only=calisthenics/no-such-axiom"}},
+	}
+	for _, tt := range failures {
+		t.Run(tt.name, func(t *testing.T) {
+			assertAuditError(t, tt.config, tt.arguments)
+		})
+	}
+}
+
+// assertAuditError checks that the audit of a project under config, with the flags extra, exits
+// 2 with an audit error.
+func assertAuditError(t *testing.T, config string, extra []string) {
+	t.Helper()
+	arguments := append([]string{"check", disabledProject(t, config)}, extra...)
+	if code, stdout, stderr := execute(arguments...); code != 2 || stdout != "" || !strings.HasPrefix(stderr, "audit error: ") {
+		t.Errorf("got code %d, stdout %q, stderr %q; want code 2 and an audit error", code, stdout, stderr)
 	}
 }

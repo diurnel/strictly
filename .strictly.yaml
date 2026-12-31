@@ -1,4 +1,13 @@
+tests: true
 axioms:
+  demeter/train-wreck:
+    enabled: true
+  calisthenics/one-level-indentation:
+    enabled: true
+  calisthenics/no-else:
+    enabled: true
+  calisthenics/first-class-collections:
+    enabled: true
   calisthenics/no-getters-setters:
     enabled: true
   calisthenics/no-abbreviations:

@@ -184,6 +184,27 @@ func (c *Charter) Severity(axiom string) verdict.Severity {
 	return c.board.severity(axiom)
 }
 
+// scrutiny holds, per axiom, whether the project set it to judge test files.
+type scrutiny map[string]bool
+
+// set records what the project wrote for `tests` under an axiom; nothing written leaves the axiom
+// to follow the top `tests`.
+func (s scrutiny) set(axiom string, written *bool) {
+	if written == nil {
+		return
+	}
+	s[axiom] = *written
+}
+
+// of returns whether an axiom judges test files, as the project set it under the axiom, or the
+// fallback when it set nothing there.
+func (s scrutiny) of(axiom string, fallback bool) bool {
+	if judges, set := s[axiom]; set {
+		return judges
+	}
+	return fallback
+}
+
 // exemptions is the set of axioms a project switched off.
 type exemptions map[string]bool
 
@@ -192,15 +213,16 @@ func (e exemptions) exempt(axiom string) {
 }
 
 // switchboard holds what a project wrote under every axiom for the terms all of them accept:
-// whether the axiom applies, and how much its violations weigh.
+// whether the axiom applies, how much its violations weigh, and whether it judges test files.
 type switchboard struct {
 	disabled exemptions
 	enabled  exemptions
 	grades   grades
+	tests    scrutiny
 }
 
 func newSwitchboard() switchboard {
-	return switchboard{disabled: exemptions{}, enabled: exemptions{}, grades: grades{}}
+	return switchboard{disabled: exemptions{}, enabled: exemptions{}, grades: grades{}, tests: scrutiny{}}
 }
 
 // enables reports whether an axiom applies: one the project did not switch off, and, for an
@@ -224,7 +246,14 @@ func (s switchboard) set(axiom string, written switches) error {
 		return err
 	}
 	s.choose(axiom, written.Enabled)
+	s.tests.set(axiom, written.Tests)
 	return nil
+}
+
+// judgesTests reports whether an axiom judges test files, as the project set it under the axiom,
+// or the fallback when it set nothing there.
+func (s switchboard) judgesTests(axiom string, fallback bool) bool {
+	return s.tests.of(axiom, fallback)
 }
 
 // choose records what the project wrote for `enabled`; nothing written leaves the default.
@@ -267,19 +296,37 @@ const (
 	Test
 )
 
-// Admits reports whether the audit reads a file of this kind: source always, tests when the
-// project asked for its test files to be audited too.
-func (c *Charter) Admits(file Kind) bool {
-	return file == Source || c.tests && file == Test
+// JudgesTests reports whether an axiom judges test files: as the project set `tests` under the
+// axiom, or, when it set nothing there, as the top `tests` says.
+func (c *Charter) JudgesTests(axiom string) bool {
+	return c.board.judgesTests(axiom, c.tests)
+}
+
+// Admission decides which files an audit that enforces these axioms reads: test files too when
+// at least one enforced axiom judges them.
+func (c *Charter) Admission(enforced func(string) bool) Admission {
+	return Admission{tests: slices.ContainsFunc(catalog.AvailableAxioms(), func(axiom string) bool {
+		return enforced(axiom) && c.JudgesTests(axiom)
+	})}
+}
+
+// Admission is which files an audit reads: source always, and tests when it reads them too.
+type Admission struct {
+	tests bool
+}
+
+// Admits reports whether the audit reads a file of this kind.
+func (a Admission) Admits(file Kind) bool {
+	return file == Source || a.tests && file == Test
 }
 
 // Sought says what the audit looks for in a target, so the reader of an audit that found
 // nothing can tell a wrong path from a path that holds only what was left out.
-func (c *Charter) Sought() string {
-	if c.tests {
+func (a Admission) Sought() string {
+	if a.tests {
 		return "no Go file found"
 	}
-	return "no Go file found (test files are left out unless `tests: true` is set in " + FileName + ")"
+	return "no Go file found (test files are left out unless `tests: true` is set in " + FileName + ", at the top or under an axiom)"
 }
 
 // Discover reads the Charter that governs an audit target. Without a file, the defaults apply.
@@ -307,10 +354,12 @@ type document struct {
 	Axioms entries `yaml:"axioms"`
 }
 
-// switches are the terms every axiom accepts: whether it applies, and how much its violations weigh.
+// switches are the terms every axiom accepts: whether it applies, how much its violations weigh,
+// and whether it judges test files.
 type switches struct {
 	Enabled  *bool   `yaml:"enabled"`
 	Severity *string `yaml:"severity"`
+	Tests    *bool   `yaml:"tests"` // Nothing written: the axiom follows the top tests
 }
 
 type depthTerms struct {

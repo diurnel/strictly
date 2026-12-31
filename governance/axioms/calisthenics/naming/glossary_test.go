@@ -18,9 +18,15 @@ func TestWordsOf(t *testing.T) {
 		"":            "",
 	}
 	for name, want := range tests {
-		if got := strings.Join(wordsOf(name), " "); got != want {
-			t.Errorf("%q: got %q, want %q", name, got, want)
-		}
+		assertWords(t, name, want)
+	}
+}
+
+// assertWords checks that the words of name, joined by a space, read want.
+func assertWords(t *testing.T, name, want string) {
+	t.Helper()
+	if got := strings.Join(wordsOf(name), " "); got != want {
+		t.Errorf("%q: got %q, want %q", name, got, want)
 	}
 }
 
@@ -38,9 +44,16 @@ func TestGlossary_Judge(t *testing.T) {
 		"Quantity":  "",
 	}
 	for name, want := range tests {
-		objection, refused := glossary.judge(name)
-		if refused != (want != "") || !strings.Contains(objection.reason, want) {
-			t.Errorf("%q: got (%q, %v), want a reason containing %q", name, objection.reason, refused, want)
-		}
+		assertJudged(t, glossary, name, want)
+	}
+}
+
+// assertJudged checks that the glossary refuses name with a reason holding want, or admits it
+// when want is empty.
+func assertJudged(t *testing.T, glossary Glossary, name, want string) {
+	t.Helper()
+	objection, refused := glossary.judge(name)
+	if refused != (want != "") || !strings.Contains(objection.reason, want) {
+		t.Errorf("%q: got (%q, %v), want a reason containing %q", name, objection.reason, refused, want)
 	}
 }

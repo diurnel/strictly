@@ -9,16 +9,29 @@ import (
 
 func TestParseSeverity(t *testing.T) {
 	for written, want := range map[string]verdict.Severity{"error": verdict.Error, "warning": verdict.Warning, "notice": verdict.Notice} {
-		got, err := verdict.ParseSeverity(written)
-		if err != nil || got != want || got.String() != written {
-			t.Errorf("%q: got %v (%q), %v; want %v", written, got, got.String(), err, want)
-		}
+		assertParsesSeverity(t, written, want)
 	}
 	for _, written := range []string{"", "info", "Error", "fatal"} {
-		_, err := verdict.ParseSeverity(written)
-		if err == nil || !strings.Contains(err.Error(), "error, warning or notice") {
-			t.Errorf("%q: got error %v, want one that names the valid severities", written, err)
-		}
+		assertRefusesSeverity(t, written)
+	}
+}
+
+// assertParsesSeverity checks that written parses as want, and that want prints as written.
+func assertParsesSeverity(t *testing.T, written string, want verdict.Severity) {
+	t.Helper()
+	got, err := verdict.ParseSeverity(written)
+	if err != nil || got != want || got.String() != written {
+		t.Errorf("%q: got %v (%q), %v; want %v", written, got, got.String(), err, want)
+	}
+}
+
+// assertRefusesSeverity checks that written is refused with an error that names the valid
+// severities.
+func assertRefusesSeverity(t *testing.T, written string) {
+	t.Helper()
+	_, err := verdict.ParseSeverity(written)
+	if err == nil || !strings.Contains(err.Error(), "error, warning or notice") {
+		t.Errorf("%q: got error %v, want one that names the valid severities", written, err)
 	}
 }
 
@@ -50,14 +63,21 @@ func TestVerdict_RejectsAtOrAboveTheThreshold(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			judgment := verdict.Issue(1, tt.found, nil).FailingAt(tt.threshold)
-			if judgment.IsRejected() != tt.rejected || judgment.IsApproved() == tt.rejected {
-				t.Errorf("got rejected %v, approved %v; want rejected %v", judgment.IsRejected(), judgment.IsApproved(), tt.rejected)
-			}
-			if judgment.ViolationCount() != len(tt.found) {
-				t.Errorf("got %d violations, want every one reported whatever its severity", judgment.ViolationCount())
-			}
+			assertJudgment(t, tt.found, tt.threshold, tt.rejected)
 		})
+	}
+}
+
+// assertJudgment checks that what was found, failing at threshold, is rejected exactly when
+// rejected is true, and that every violation is counted.
+func assertJudgment(t *testing.T, found []verdict.Violation, threshold verdict.Severity, rejected bool) {
+	t.Helper()
+	judgment := verdict.Issue(1, found, nil).FailingAt(threshold)
+	if judgment.IsRejected() != rejected || judgment.IsApproved() == rejected {
+		t.Errorf("got rejected %v, approved %v; want rejected %v", judgment.IsRejected(), judgment.IsApproved(), rejected)
+	}
+	if judgment.ViolationCount() != len(found) {
+		t.Errorf("got %d violations, want every one reported whatever its severity", judgment.ViolationCount())
 	}
 }
 
@@ -115,10 +135,15 @@ func TestVerdict_Summary(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := verdict.Issue(3, tt.found, tt.omitted).FailingAt(tt.threshold).Summary(2_000_000)
-			if got != tt.want {
-				t.Errorf("got  %q\nwant %q", got, tt.want)
-			}
+			assertSummary(t, verdict.Issue(3, tt.found, tt.omitted).FailingAt(tt.threshold), tt.want)
 		})
+	}
+}
+
+// assertSummary checks that the summary of judgment, over 2ms, reads want.
+func assertSummary(t *testing.T, judgment verdict.Verdict, want string) {
+	t.Helper()
+	if got := judgment.Summary(2_000_000); got != want {
+		t.Errorf("got  %q\nwant %q", got, want)
 	}
 }

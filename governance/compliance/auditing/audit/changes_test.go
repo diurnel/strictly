@@ -1,6 +1,7 @@
 package audit_test
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -13,11 +14,11 @@ import (
 )
 
 // git runs a Git command in the repository of a test and fails the test when it cannot.
-func git(t *testing.T, root string, args ...string) {
+func git(t *testing.T, root string, arguments ...string) {
 	t.Helper()
 	identity := []string{"-C", root, "-c", "user.name=test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null"}
-	if out, err := exec.Command("git", append(identity, args...)...).CombinedOutput(); err != nil {
-		t.Fatalf("git %v: %v\n%s", args, err, out)
+	if out, err := exec.Command("git", append(identity, arguments...)...).CombinedOutput(); err != nil {
+		t.Fatalf("git %v: %v\n%s", arguments, err, out)
 	}
 }
 
@@ -212,9 +213,7 @@ func TestConduct_FollowsRenamesWhenJudgingNewViolations(t *testing.T) {
 	git(t, root, "mv", "cart", "shop")
 	git(t, root, "commit", "-qm", "rename the directory")
 	for _, target := range []string{"", "shop"} {
-		if got := judge(target); len(got) != 0 {
-			t.Errorf("directory renamed, target %q: got %v, want nothing new", target, got)
-		}
+		assertNothingNewIn(t, judge(target), target)
 	}
 
 	git(t, root, "mv", "shop/basket.go", "orders/shopping cart.go")
@@ -230,6 +229,15 @@ func TestConduct_FollowsRenamesWhenJudgingNewViolations(t *testing.T) {
 }
 
 // newSince audits a target of a repository and reports only the Violations brought since a commit.
+// assertNothingNewIn checks that the audit of target, after the directory was renamed, found
+// nothing new.
+func assertNothingNewIn(t *testing.T, got []verdict.Violation, target string) {
+	t.Helper()
+	if len(got) != 0 {
+		t.Errorf("directory renamed, target %q: got %v, want nothing new", target, got)
+	}
+}
+
 func newSince(t *testing.T, root, target, since string) []verdict.Violation {
 	t.Helper()
 	judgment, err := audit.Conduct(audit.Scope{
@@ -337,15 +345,29 @@ func TestConduct_FollowsAFileRenamedTwiceSinceAnOlderCommit(t *testing.T) {
 	git(t, root, "commit", "-qm", "move the file")
 
 	for _, target := range []string{"", "shop"} {
-		if got := newSince(t, root, target, "HEAD~3"); len(got) != 0 {
-			t.Errorf("renamed twice, target %q: got %v, want nothing new", target, got)
-		}
+		assertNothingNewSince(t, root, target, "HEAD~3", "renamed twice")
 	}
 	write(t, root, "shop/basket.go", cleared)
 	for _, target := range []string{"", "shop"} {
-		if got := newSince(t, root, target, "HEAD~3"); !onlyClear(got) {
-			t.Errorf("renamed twice and edited, target %q: got %v, want only the new violation in Clear", target, got)
-		}
+		assertOnlyClearSince(t, root, target, "HEAD~3", "renamed twice and edited")
+	}
+}
+
+// assertNothingNewSince checks that the audit of target finds nothing new since a commit, after
+// the change done.
+func assertNothingNewSince(t *testing.T, root, target, since, done string) {
+	t.Helper()
+	if got := newSince(t, root, target, since); len(got) != 0 {
+		t.Errorf("%s, target %q: got %v, want nothing new", done, target, got)
+	}
+}
+
+// assertOnlyClearSince checks that the audit of target finds only the new violation in Clear since
+// a commit, after the change done.
+func assertOnlyClearSince(t *testing.T, root, target, since, done string) {
+	t.Helper()
+	if got := newSince(t, root, target, since); !onlyClear(got) {
+		t.Errorf("%s, target %q: got %v, want only the new violation in Clear", done, target, got)
 	}
 }
 
@@ -369,15 +391,11 @@ func TestConduct_FollowsARenameToANonASCIIName(t *testing.T) {
 	git(t, root, "commit", "-qm", "rename the file")
 
 	for _, target := range []string{"", "shop", "shop/café.go"} {
-		if got := newSince(t, root, target, "HEAD~1"); len(got) != 0 {
-			t.Errorf("renamed to a non-ASCII name, target %q: got %v, want nothing new", target, got)
-		}
+		assertNothingNewSince(t, root, target, "HEAD~1", "renamed to a non-ASCII name")
 	}
 	write(t, root, "shop/café.go", cleared)
 	for _, target := range []string{"", "shop", "shop/café.go"} {
-		if got := newSince(t, root, target, "HEAD~1"); !onlyClear(got) {
-			t.Errorf("renamed to a non-ASCII name and edited, target %q: got %v, want only the new violation in Clear", target, got)
-		}
+		assertOnlyClearSince(t, root, target, "HEAD~1", "renamed to a non-ASCII name and edited")
 	}
 }
 
@@ -394,4 +412,130 @@ func TestConduct_LeavesOutAGeneratedFileMovedIntoTheTarget(t *testing.T) {
 	if got := newSince(t, root, "cart", "HEAD~1"); !onlyClear(got) {
 		t.Errorf("generated file moved in, cart edited: got %v, want only the new violation in Clear", got)
 	}
+}
+
+// splitTests has no-else judge test files and train-wreck leave them out.
+const splitTests = "axioms:\n  calisthenics/no-else:\n    tests: true\n  demeter/train-wreck:\n    tests: false\n"
+
+// changedIn renders each Violation of an audit of the files changed since the last commit as
+// "file:line axiom", and returns the Verdict.
+func changedIn(t *testing.T, root string) ([]string, verdict.Verdict) {
+	t.Helper()
+	judgment, err := audit.Conduct(audit.Scope{TargetPath: root, Diff: audit.Diff{ChangedOnly: true}})
+	if err != nil {
+		t.Fatalf("unexpected audit error: %v", err)
+	}
+	rendered := make([]string, 0, judgment.ViolationCount())
+	for v := range judgment.AllViolations() {
+		rel, _ := filepath.Rel(root, v.At.Path)
+		rendered = append(rendered, fmt.Sprintf("%s:%d %s", filepath.ToSlash(rel), v.At.Line, v.Axiom))
+	}
+	return rendered, judgment
+}
+
+func TestConduct_JudgesAChangedTestFileWithTheAxiomsThatJudgeTests(t *testing.T) {
+	t.Run("TEST-15 --diff judges a changed test file with no-else, which judges tests, and not train-wreck", func(t *testing.T) {
+		root := committed(t, map[string]string{"go.mod": goMod, "cart/walker.go": walkerSource, ".strictly.yaml": splitTests})
+		write(t, root, "cart/cart_test.go", chainedLabelTestSource)
+		got, judgment := changedIn(t, root)
+		if strings.Join(got, " ") != "cart/cart_test.go:7 calisthenics/no-else" || !inspects(judgment, 1) {
+			t.Errorf("got %v and %q, want only the else of the changed test file", got, judgment.Summary(0))
+		}
+	})
+
+	t.Run("TEST-15 --diff leaves a changed test file out when no enforced axiom judges tests", func(t *testing.T) {
+		root := committed(t, map[string]string{"go.mod": goMod, "cart/walker.go": walkerSource, ".strictly.yaml": defaultsLeaveTestsOut})
+		write(t, root, "cart/cart_test.go", chainedLabelTestSource)
+		if got, judgment := changedIn(t, root); len(got) != 0 || !inspects(judgment, 0) {
+			t.Errorf("got %v and %q, want the test file left out", got, judgment.Summary(0))
+		}
+	})
+}
+
+// relabeled is chainedLabelTestSource with one more else and one more chain, in relabel.
+const relabeled = chainedLabelTestSource + `
+func relabel(a Walker, size int) string {
+	a.B().C().D()
+	if size > 0 {
+		return "paid"
+	} else {
+		return "free"
+	}
+}
+`
+
+// rendered writes each Violation as "file:line axiom", the file relative to root.
+func rendered(root string, found []verdict.Violation) string {
+	lines := make([]string, 0, len(found))
+	for _, v := range found {
+		rel, _ := filepath.Rel(root, v.At.Path)
+		lines = append(lines, fmt.Sprintf("%s:%d %s", filepath.ToSlash(rel), v.At.Line, v.Axiom))
+	}
+	return strings.Join(lines, " ")
+}
+
+func TestConduct_JudgesTheBaselineOfTestFilesPerAxiom(t *testing.T) {
+	t.Run("TEST-16 --diff=new reports only the new else of a test file, never a chain train-wreck leaves out", func(t *testing.T) {
+		root := committed(t, map[string]string{"go.mod": goMod, "shop/walker.go": walkerSource, "shop/labels_test.go": chainedLabelTestSource, ".strictly.yaml": splitTests})
+		if got := newSince(t, root, "shop", "HEAD"); len(got) != 0 {
+			t.Errorf("unchanged: got %s, want nothing new", rendered(root, got))
+		}
+		write(t, root, "shop/labels_test.go", relabeled)
+		if got := rendered(root, newSince(t, root, "shop", "HEAD")); got != "shop/labels_test.go:16 calisthenics/no-else" {
+			t.Errorf("edited: got %q, want only the new else", got)
+		}
+	})
+
+	t.Run("TEST-16 a test file moved into the target keeps its baseline per axiom", func(t *testing.T) {
+		root := committed(t, map[string]string{
+			"go.mod": goMod, "shop/walker.go": walkerSource, "cart/walker.go": walkerSource,
+			"cart/labels_test.go": chainedLabelTestSource, ".strictly.yaml": splitTests,
+		})
+		git(t, root, "mv", "cart/labels_test.go", "shop/labels_test.go")
+		git(t, root, "commit", "-qm", "move the test file")
+		if got := newSince(t, root, "shop", "HEAD~1"); len(got) != 0 {
+			t.Errorf("moved in: got %s, want nothing new", rendered(root, got))
+		}
+		write(t, root, "shop/labels_test.go", relabeled)
+		if got := rendered(root, newSince(t, root, "shop", "HEAD~1")); got != "shop/labels_test.go:16 calisthenics/no-else" {
+			t.Errorf("moved in and edited: got %q, want only the new else", got)
+		}
+	})
+}
+
+// assertComparesNothing checks that the audit of scope finds nothing to judge.
+func assertComparesNothing(t *testing.T, scope audit.Scope) {
+	t.Helper()
+	if _, err := audit.Conduct(scope); !errors.Is(err, audit.ErrNothingEnforced) {
+		t.Errorf("got %v, want %v", err, audit.ErrNothingEnforced)
+	}
+}
+
+func TestConduct_ComparesNothingWhenNoAxiomIsEnforced(t *testing.T) {
+	diffs := []struct {
+		name string
+		diff audit.Diff
+	}{
+		{"--diff", audit.Diff{ChangedOnly: true}},
+		{"--diff=new", audit.Diff{NewOnly: true}},
+		{"--diff --since=no-such-commit", audit.Diff{ChangedOnly: true, Since: "no-such-commit"}},
+		{"--diff=new --since=no-such-commit", audit.Diff{NewOnly: true, Since: "no-such-commit"}},
+	}
+	repository := committed(t, map[string]string{"go.mod": goMod, "cart/cart.go": cartSource, ".strictly.yaml": noneEnabled("")})
+	outside := project(t, map[string]string{"go.mod": goMod, "cart/cart.go": cartSource, ".strictly.yaml": noneEnabled("")})
+	for _, tt := range diffs {
+		t.Run("TEST-26 "+tt.name+" outside a Git repository consults no Git", func(t *testing.T) {
+			assertComparesNothing(t, audit.Scope{TargetPath: outside, Diff: tt.diff})
+		})
+		t.Run("TEST-26 "+tt.name+" in a repository asks Git for no commit", func(t *testing.T) {
+			assertComparesNothing(t, audit.Scope{TargetPath: repository, Diff: tt.diff})
+		})
+	}
+
+	t.Run("TEST-26 with one axiom enforced, --diff=new --since=no-such-commit does ask Git and fails", func(t *testing.T) {
+		scope := audit.Scope{TargetPath: repository, Diff: audit.Diff{NewOnly: true, Since: "no-such-commit"}, Axioms: audit.Axioms{Enabled: audit.Selection{"calisthenics/no-else"}}}
+		if _, err := audit.Conduct(scope); err == nil || errors.Is(err, audit.ErrNothingEnforced) {
+			t.Errorf("got %v, want the error of Git", err)
+		}
+	})
 }

@@ -99,6 +99,7 @@ axioms:
 
 - `enabled` (bool, default: `false`): the axiom is opt-in. It applies when the project sets `enabled: true`, or when the command line names it (`--axioms=calisthenics/wrap-primitives`, `--axioms=calisthenics` or `--axioms=all`).
 - `severity` (`error` | `warning` | `notice`, default: `error`, the `default_severity` of the frontmatter): how much a violation weighs in the verdict. An `error` rejects the audit, a `warning` rejects it only with `--fail-on=warning`, and a `notice` is reported and never rejects.
+- `tests` (bool, default: the top `tests` of `.strictly.yaml`, `false` when absent): whether the axiom judges `_test.go` files. An axiom that sets none follows the top `tests`; a value that is not a boolean is rejected.
 
 ## 5. Refactoring Guide (For AI Agents & Developers)
 Declare a type for each concept, move its validation into the function that builds it, and take that type in the signature. When the parameters are many, or are mostly literals at the call sites, take an option struct instead: its keyed literal names every argument. When a caller already holds a value of an existing type that carries the primitive, take that value.

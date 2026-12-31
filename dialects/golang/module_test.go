@@ -36,9 +36,15 @@ func TestModuleOf(t *testing.T) {
 		t.Errorf("got root dir (%q, %v)", dir, ok)
 	}
 	for _, external := range []string{"fmt", "example.com/shopping/cart", "example.com/other"} {
-		if _, ok := module.DirOf(external); ok {
-			t.Errorf("%s is not part of the module", external)
-		}
+		assertOutside(t, module, external)
+	}
+}
+
+// assertOutside checks that the module finds no directory for the import path external.
+func assertOutside(t *testing.T, module golang.Module, external string) {
+	t.Helper()
+	if _, ok := module.DirOf(external); ok {
+		t.Errorf("%s is not part of the module", external)
 	}
 }
 
@@ -58,8 +64,14 @@ func TestModuleOf_OutsideAModule(t *testing.T) {
 
 func TestIsSource(t *testing.T) {
 	for name, want := range map[string]bool{"cart.go": true, "cart_test.go": false, "cart.md": false, "go": false} {
-		if golang.IsSource(name) != want {
-			t.Errorf("IsSource(%q) = %v, want %v", name, !want, want)
-		}
+		assertIsSource(t, name, want)
+	}
+}
+
+// assertIsSource checks whether IsSource takes the file name for source.
+func assertIsSource(t *testing.T, name string, want bool) {
+	t.Helper()
+	if golang.IsSource(name) != want {
+		t.Errorf("IsSource(%q) = %v, want %v", name, !want, want)
 	}
 }

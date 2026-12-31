@@ -13,6 +13,7 @@ import (
 
 	"github.com/diurnel/strictly/governance/axioms/calisthenics/state"
 	"github.com/diurnel/strictly/governance/compliance/auditing/audit"
+	"github.com/diurnel/strictly/governance/compliance/auditing/verdict"
 )
 
 // The worked example of calisthenics/max-instance-variables, cited by its specification: a
@@ -40,14 +41,20 @@ func crowdedTypes(t *testing.T, version string, maxFields int) []string {
 	}
 	var crowded []string
 	for found := range judgment.AllViolations() {
-		if found.Axiom != state.Axiom {
-			continue
-		}
-		_, rest, _ := strings.Cut(found.Guidance, "'")
-		name, _, _ := strings.Cut(rest, "'")
-		crowded = append(crowded, name)
+		crowded = append(crowded, crowdedNameOf(found)...)
 	}
 	return crowded
+}
+
+// crowdedNameOf gives the name of the type a violation of max-instance-variables quotes, and
+// nothing for a violation of another axiom.
+func crowdedNameOf(found verdict.Violation) []string {
+	if found.Axiom != state.Axiom {
+		return nil
+	}
+	_, rest, _ := strings.Cut(found.Guidance, "'")
+	name, _, _ := strings.Cut(rest, "'")
+	return []string{name}
 }
 
 func TestConduct_TheAddressExampleOfMaxInstanceVariables(t *testing.T) {
@@ -69,10 +76,16 @@ func TestConduct_TheAddressExampleOfMaxInstanceVariables(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(fmt.Sprintf("%s under max_fields %d", c.version, c.maxFields), func(t *testing.T) {
-			if got := crowdedTypes(t, c.version, c.maxFields); !slices.Equal(got, c.crowded) {
-				t.Errorf("got crowded types %v, want %v", got, c.crowded)
-			}
+			assertCrowded(t, c.version, c.maxFields, c.crowded)
 		})
+	}
+}
+
+// assertCrowded checks that a version of the example, under maxFields, crowds the types want.
+func assertCrowded(t *testing.T, version string, maxFields int, want []string) {
+	t.Helper()
+	if got := crowdedTypes(t, version, maxFields); !slices.Equal(got, want) {
+		t.Errorf("got crowded types %v, want %v", got, want)
 	}
 }
 
@@ -82,13 +95,25 @@ func TestConduct_TheAddressExampleOfMaxInstanceVariables(t *testing.T) {
 func TestTheAddressExample_EveryGroupTakesADecision(t *testing.T) {
 	for _, version := range []string{"five", "fivemap", "two", "twomap"} {
 		t.Run(version, func(t *testing.T) {
-			structs, receivers := declarations(t, filepath.Join(addressExample, version, "address.go"))
-			for _, name := range structs {
-				if !slices.Contains(receivers, name) {
-					t.Errorf("struct %s declares no method: it is a folder, not a concept", name)
-				}
-			}
+			assertEveryStructDecides(t, version)
 		})
+	}
+}
+
+// assertEveryStructDecides checks that every struct of a version of the example declares a method.
+func assertEveryStructDecides(t *testing.T, version string) {
+	t.Helper()
+	structs, receivers := declarations(t, filepath.Join(addressExample, version, "address.go"))
+	for _, name := range structs {
+		assertDecides(t, receivers, name)
+	}
+}
+
+// assertDecides checks that the struct name is among the receivers of the methods.
+func assertDecides(t *testing.T, receivers []string, name string) {
+	t.Helper()
+	if !slices.Contains(receivers, name) {
+		t.Errorf("struct %s declares no method: it is a folder, not a concept", name)
 	}
 }
 
@@ -100,16 +125,8 @@ func declarations(t *testing.T, path string) (structs, receivers []string) {
 		t.Fatal(err)
 	}
 	ast.Inspect(file, func(node ast.Node) bool {
-		switch declared := node.(type) {
-		case *ast.TypeSpec:
-			if _, isStruct := declared.Type.(*ast.StructType); isStruct {
-				structs = append(structs, declared.Name.Name)
-			}
-		case *ast.FuncDecl:
-			if declared.Recv != nil {
-				receivers = append(receivers, receiverName(declared.Recv.List[0].Type))
-			}
-		}
+		structs = append(structs, structNameOf(node)...)
+		receivers = append(receivers, receiverOf(node)...)
 		return true
 	})
 	if len(structs) == 0 {
@@ -119,6 +136,28 @@ func declarations(t *testing.T, path string) (structs, receivers []string) {
 }
 
 // receiverName names the type of a receiver, through a pointer if there is one.
+// structNameOf gives the name of a node that declares a struct type, and nothing for any other node.
+func structNameOf(node ast.Node) []string {
+	declared, isType := node.(*ast.TypeSpec)
+	if !isType {
+		return nil
+	}
+	if _, isStruct := declared.Type.(*ast.StructType); isStruct {
+		return []string{declared.Name.Name}
+	}
+	return nil
+}
+
+// receiverOf gives the receiver type of a node that declares a method, and nothing for any other
+// node.
+func receiverOf(node ast.Node) []string {
+	declared, isFunction := node.(*ast.FuncDecl)
+	if !isFunction || declared.Recv == nil {
+		return nil
+	}
+	return []string{receiverName(declared.Recv.List[0].Type)}
+}
+
 func receiverName(receiver ast.Expr) string {
 	if pointer, isPointer := receiver.(*ast.StarExpr); isPointer {
 		receiver = pointer.X

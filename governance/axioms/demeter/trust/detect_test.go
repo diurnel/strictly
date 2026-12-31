@@ -186,11 +186,17 @@ func TestDetect(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got := trust.Detect(boundary, artifact.Assemble([]*artifact.Artifact{tc.target}), tc.target)
-			if len(got) != tc.wantExposures {
-				t.Fatalf("got %d exposures, want %d (got: %+v)", len(got), tc.wantExposures, got)
-			}
+			assertExposures(t, boundary, tc.target, tc.wantExposures)
 		})
+	}
+}
+
+// assertExposures checks that the audit of target alone, within boundary, finds want exposures.
+func assertExposures(t *testing.T, boundary trust.Boundary, target *artifact.Artifact, want int) {
+	t.Helper()
+	got := trust.Detect(boundary, artifact.Assemble([]*artifact.Artifact{target}), target)
+	if len(got) != want {
+		t.Fatalf("got %d exposures, want %d (got: %+v)", len(got), want, got)
 	}
 }
 
@@ -200,22 +206,24 @@ func TestDetect_OwnerTypeDeclaredInAnotherArtifact(t *testing.T) {
 	boundary := trust.Establish(1, true)
 	const pkg = "example.com/shop/ledger"
 
+	declared := []artifact.TypeSpec{{Name: "Ledger", Definition: artifact.Definition{Fields: []artifact.FieldSpec{{Name: "entries"}}}}}
 	ledger := &artifact.Artifact{
 		Path:     "ledger/ledger.go",
 		Package:  pkg,
-		Contents: artifact.Contents{Types: []artifact.TypeSpec{{Name: "Ledger", Definition: artifact.Definition{Fields: []artifact.FieldSpec{{Name: "entries"}}}}}},
+		Contents: artifact.Contents{Types: declared},
 	}
-	method := func(steps ...string) *artifact.Artifact {
+	declaring := func(types []artifact.TypeSpec, steps ...string) *artifact.Artifact {
 		return &artifact.Artifact{
 			Path:    "ledger/post.go",
 			Package: pkg,
-			Contents: artifact.Contents{Behaviors: []artifact.Behavior{{
+			Contents: artifact.Contents{Types: types, Behaviors: []artifact.Behavior{{
 				Name:      "Post",
 				Signature: artifact.Signature{Receiver: artifact.Receiver{Type: "Ledger", Alias: "l"}},
 				Body:      artifact.Body{Chains: []artifact.Chain{{Initiator: "l", Steps: steps, At: artifact.Location{Path: "ledger/post.go", Line: 4}}}},
 			}}},
 		}
 	}
+	method := func(steps ...string) *artifact.Artifact { return declaring(nil, steps...) }
 
 	t.Run("compliant: owned field resolved through the project (l.entries.add())", func(t *testing.T) {
 		post := method("entries", "add")
@@ -236,7 +244,7 @@ func TestDetect_OwnerTypeDeclaredInAnotherArtifact(t *testing.T) {
 
 	t.Run("violation: a same-named type of another package does not lend its fields", func(t *testing.T) {
 		post := method("entries", "add")
-		foreign := &artifact.Artifact{Path: "other/ledger.go", Package: "example.com/shop/other", Contents: artifact.Contents{Types: ledger.Contents.Types}}
+		foreign := &artifact.Artifact{Path: "other/ledger.go", Package: "example.com/shop/other", Contents: artifact.Contents{Types: declared}}
 		project := artifact.Assemble([]*artifact.Artifact{foreign, post})
 		if got := trust.Detect(boundary, project, post); len(got) != 1 {
 			t.Fatalf("got %d exposures, want 1", len(got))
@@ -244,8 +252,7 @@ func TestDetect_OwnerTypeDeclaredInAnotherArtifact(t *testing.T) {
 	})
 
 	t.Run("without a project, only the Artifact itself is consulted", func(t *testing.T) {
-		own := method("entries", "add")
-		own.Contents.Types = ledger.Contents.Types
+		own := declaring(declared, "entries", "add")
 		if got := trust.Detect(boundary, nil, own); len(got) != 0 {
 			t.Fatalf("got %d exposures, want 0", len(got))
 		}

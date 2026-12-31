@@ -32,6 +32,7 @@ Also list the known blind spots: code the rule cannot judge because of how it an
 List configurable thresholds exposed in `.strictly.yaml`, under `axioms.<id>`. List only parameters the audit actually reads:
 - `enabled` (bool, default: `true`; `false` for an opt-in axiom)
 - `severity` (`error` | `warning` | `notice`, default: the `default_severity` of the frontmatter): how much a violation weighs in the verdict. An `error` rejects the audit, a `warning` rejects it only with `--fail-on=warning`, and a `notice` is reported and never rejects.
+- `tests` (bool, default: the top `tests` of `.strictly.yaml`, `false` when absent): whether the axiom judges `_test.go` files. An axiom that sets none follows the top `tests`; a value that is not a boolean is rejected.
 - `<param_name>` (<type>, default: `<value>`): Description.
 
 ## 5. Refactoring Guide (For AI Agents & Developers)

@@ -135,7 +135,8 @@ func (k known) countMovedIn(root string, moved moves, scope Scope, terms *charte
 // path of today. A generated file is left out, as today's audit leaves it out. Git says the file
 // existed then, so one that cannot be audited is an error.
 func (k known) countFormer(root string, moved moves, scope Scope, terms *charter.Charter) error {
-	if !(coverage{terms: terms}).admits(filepath.Base(scope.TargetPath)) || isGeneratedFile(scope.TargetPath) {
+	covered := scope.coverageUnder(terms)
+	if !covered.admits(filepath.Base(scope.TargetPath)) || isGeneratedFile(scope.TargetPath) {
 		return nil
 	}
 	was, err := scope.judge(terms)

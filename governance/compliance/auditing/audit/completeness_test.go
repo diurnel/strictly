@@ -38,15 +38,22 @@ func named(axioms []string, axiom string) bool {
 // adds it to the audit, so an opt-in axiom is judged when a test names it.
 func found(t *testing.T, root, target string, axioms ...string) []string {
 	t.Helper()
-	var rendered []string
-	for _, v := range judge(t, root, target, axioms...).Violations() {
-		if !named(axioms, v.Axiom) {
-			continue
-		}
-		rel, _ := filepath.Rel(root, v.At.Path)
-		rendered = append(rendered, fmt.Sprintf("%s:%d %s", filepath.ToSlash(rel), v.At.Line, v.Axiom))
+	violations := judge(t, root, target, axioms...).Violations()
+	rendered := make([]string, 0, len(violations))
+	for _, v := range violations {
+		rendered = append(rendered, namedLineOf(root, v, axioms)...)
 	}
 	return rendered
+}
+
+// namedLineOf renders a violation of the named axioms as "file:line axiom", and any other
+// violation as nothing.
+func namedLineOf(root string, violation verdict.Violation, axioms []string) []string {
+	if !named(axioms, violation.Axiom) {
+		return nil
+	}
+	rel, _ := filepath.Rel(root, violation.At.Path)
+	return []string{fmt.Sprintf("%s:%d %s", filepath.ToSlash(rel), violation.At.Line, violation.Axiom)}
 }
 
 func TestConduct_ReportsFilesThatCouldNotBeInspected(t *testing.T) {
@@ -136,14 +143,21 @@ func TestConduct_LeavesOutDirectoriesThatHoldNoProjectCode(t *testing.T) {
 // that calisthenics/wrap-primitives reports once it is switched on.
 const moveSource = "package cart\n\nfunc (c *Cart) Move(from, to string) {}\n"
 
+// assertUnknownAxiom checks that the audit of root rejects a selection of collections and selected
+// as naming an unknown axiom.
+func assertUnknownAxiom(t *testing.T, root, selected string) {
+	t.Helper()
+	_, err := audit.Conduct(audit.Scope{TargetPath: root, Axioms: audit.Axioms{Enabled: []string{collections.Axiom, selected}}})
+	if err == nil || !strings.Contains(err.Error(), "unknown axiom") {
+		t.Errorf("selection %q: got error %v, want an unknown axiom error", selected, err)
+	}
+}
+
 func TestConduct_RejectsASelectionThatNamesNoAxiom(t *testing.T) {
 	root := project(t, map[string]string{"go.mod": goMod, "cart/cart.go": cartSource, "cart/move.go": moveSource})
 
 	for _, selected := range []string{"calisthenics/first-class-colections", "demeter/", "nonsense"} {
-		_, err := audit.Conduct(audit.Scope{TargetPath: root, Axioms: audit.Axioms{Enabled: []string{collections.Axiom, selected}}})
-		if err == nil || !strings.Contains(err.Error(), "unknown axiom") {
-			t.Errorf("selection %q: got error %v, want an unknown axiom error", selected, err)
-		}
+		assertUnknownAxiom(t, root, selected)
 	}
 
 	t.Run("a category names every axiom under it", func(t *testing.T) {
@@ -244,10 +258,16 @@ func TestConduct_RefusesATargetWithNothingToInspect(t *testing.T) {
 		"vendor/lib/lib.go":   "package lib\n",
 	})
 	for _, target := range []string{"docs", "docs/README.md", "onlytests", "."} {
-		_, err := audit.Conduct(audit.Scope{TargetPath: filepath.Join(root, filepath.FromSlash(target))})
-		if err == nil || !strings.Contains(err.Error(), "nothing to inspect") {
-			t.Errorf("%s: got error %v, want the audit to refuse a target with no Go file", target, err)
-		}
+		assertNothingToInspect(t, root, target)
+	}
+}
+
+// assertNothingToInspect checks that the audit refuses target, under root, as holding no Go file.
+func assertNothingToInspect(t *testing.T, root, target string) {
+	t.Helper()
+	_, err := audit.Conduct(audit.Scope{TargetPath: filepath.Join(root, filepath.FromSlash(target))})
+	if err == nil || !strings.Contains(err.Error(), "nothing to inspect") {
+		t.Errorf("%s: got error %v, want the audit to refuse a target with no Go file", target, err)
 	}
 }
 

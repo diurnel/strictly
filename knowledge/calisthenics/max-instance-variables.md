@@ -50,6 +50,7 @@ axioms:
 
 - `enabled` (bool, default: `false`): the axiom is opt-in. It applies when the project sets `enabled: true`, or when the command line names it (`--axioms=calisthenics/max-instance-variables`, `--axioms=calisthenics` or `--axioms=all`).
 - `severity` (`error` | `warning` | `notice`, default: `error`, the `default_severity` of the frontmatter): how much a violation weighs in the verdict. An `error` rejects the audit, a `warning` rejects it only with `--fail-on=warning`, and a `notice` is reported and never rejects.
+- `tests` (bool, default: the top `tests` of `.strictly.yaml`, `false` when absent): whether the axiom judges `_test.go` files. An axiom that sets none follows the top `tests`; a value that is not a boolean is rejected.
 - `max_fields` (int, default: `2`): the most fields a struct may declare. A value below `1` is rejected.
 
 ## 5. Refactoring Guide (For AI Agents & Developers)

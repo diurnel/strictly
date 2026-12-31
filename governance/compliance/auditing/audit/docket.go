@@ -29,22 +29,39 @@ type docket struct {
 	across projectBench
 }
 
-func newDocket(enabled func(string) bool, terms *charter.Charter, custody collections.Custody) docket {
+func newDocket(within jurisdiction, terms *charter.Charter, custody collections.Custody) docket {
 	return docket{
 		alone: fileBench{
-			enabled:  enabled,
-			ceiling:  terms.Ceiling(),
-			policy:   branching.GuardClausesOnly(),
-			fields:   terms.FieldLimit(),
-			glossary: terms.Glossary(),
+			jurisdiction: within,
+			ceiling:      terms.Ceiling(),
+			policy:       branching.GuardClausesOnly(),
+			fields:       terms.FieldLimit(),
+			glossary:     terms.Glossary(),
 		},
 		across: projectBench{
-			enabled:  enabled,
-			boundary: terms.Boundary(),
-			custody:  custody,
-			sizes:    terms.SizeLimit(),
+			jurisdiction: within,
+			boundary:     terms.Boundary(),
+			custody:      custody,
+			sizes:        terms.SizeLimit(),
 		},
 	}
+}
+
+// jurisdiction decides which axiom judges which file an audit has read: an axiom the audit
+// enforces judges every file that is not a test, and a test file only when it judges test files.
+type jurisdiction struct {
+	enforced func(string) bool
+	terms    *charter.Charter
+}
+
+// enforces reports whether the audit enforces an axiom.
+func (j jurisdiction) enforces(axiom string) bool {
+	return j.enforced(axiom)
+}
+
+// judges reports whether an axiom judges a file the audit has read.
+func (j jurisdiction) judges(axiom string, source *artifact.Artifact) bool {
+	return j.enforced(axiom) && (!source.IsTest() || j.terms.JudgesTests(axiom))
 }
 
 // hearing is the outcome of inspecting one file: the Artifact and the Violations found in it,
@@ -156,11 +173,11 @@ func (d docket) judgeAcross(
 
 // fileBench judges one Artifact with the axioms that need nothing beyond it.
 type fileBench struct {
-	enabled  func(string) bool
-	ceiling  indentation.Ceiling
-	policy   branching.Policy
-	fields   state.Limit
-	glossary naming.Glossary
+	jurisdiction jurisdiction
+	ceiling      indentation.Ceiling
+	policy       branching.Policy
+	fields       state.Limit
+	glossary     naming.Glossary
 }
 
 func (b fileBench) judge(source *artifact.Artifact) []verdict.Violation {
@@ -168,7 +185,7 @@ func (b fileBench) judge(source *artifact.Artifact) []verdict.Violation {
 }
 
 func (b fileBench) crowded(source *artifact.Artifact) []verdict.Violation {
-	if !b.enabled(state.Axiom) {
+	if !b.jurisdiction.judges(state.Axiom, source) {
 		return nil
 	}
 	var violations []verdict.Violation
@@ -179,7 +196,7 @@ func (b fileBench) crowded(source *artifact.Artifact) []verdict.Violation {
 }
 
 func (b fileBench) exposed(source *artifact.Artifact) []verdict.Violation {
-	if !b.enabled(primitives.Axiom) {
+	if !b.jurisdiction.judges(primitives.Axiom, source) {
 		return nil
 	}
 	var violations []verdict.Violation
@@ -190,7 +207,7 @@ func (b fileBench) exposed(source *artifact.Artifact) []verdict.Violation {
 }
 
 func (b fileBench) abbreviated(source *artifact.Artifact) []verdict.Violation {
-	if !b.enabled(naming.Axiom) {
+	if !b.jurisdiction.judges(naming.Axiom, source) {
 		return nil
 	}
 	var violations []verdict.Violation
@@ -201,7 +218,7 @@ func (b fileBench) abbreviated(source *artifact.Artifact) []verdict.Violation {
 }
 
 func (b fileBench) arrows(source *artifact.Artifact) []verdict.Violation {
-	if !b.enabled(indentation.Axiom) {
+	if !b.jurisdiction.judges(indentation.Axiom, source) {
 		return nil
 	}
 	var violations []verdict.Violation
@@ -212,7 +229,7 @@ func (b fileBench) arrows(source *artifact.Artifact) []verdict.Violation {
 }
 
 func (b fileBench) branches(source *artifact.Artifact) []verdict.Violation {
-	if !b.enabled(branching.Axiom) {
+	if !b.jurisdiction.judges(branching.Axiom, source) {
 		return nil
 	}
 	var violations []verdict.Violation
@@ -225,14 +242,14 @@ func (b fileBench) branches(source *artifact.Artifact) []verdict.Violation {
 // projectBench judges the Artifacts of an audit with the axioms that resolve types beyond the
 // Artifact they judge.
 type projectBench struct {
-	enabled  func(string) bool
-	boundary trust.Boundary
-	custody  collections.Custody
-	sizes    size.Limit
+	jurisdiction jurisdiction
+	boundary     trust.Boundary
+	custody      collections.Custody
+	sizes        size.Limit
 }
 
 func (b projectBench) accessors(project *artifact.Project, source *artifact.Artifact) []verdict.Violation {
-	if !b.enabled(encapsulation.Axiom) {
+	if !b.jurisdiction.judges(encapsulation.Axiom, source) {
 		return nil
 	}
 	var violations []verdict.Violation
@@ -243,7 +260,7 @@ func (b projectBench) accessors(project *artifact.Project, source *artifact.Arti
 }
 
 func (b projectBench) oversized(project *artifact.Project, source *artifact.Artifact) []verdict.Violation {
-	if !b.enabled(size.Axiom) {
+	if !b.jurisdiction.judges(size.Axiom, source) {
 		return nil
 	}
 	var violations []verdict.Violation
@@ -253,14 +270,14 @@ func (b projectBench) oversized(project *artifact.Project, source *artifact.Arti
 	return violations
 }
 
-// needsProject reports whether any enabled axiom resolves types beyond the Artifact it judges.
+// needsProject reports whether any enforced axiom resolves types beyond the Artifact it judges.
 func (b projectBench) needsProject() bool {
-	return slices.ContainsFunc([]string{trust.Axiom, collections.Axiom, encapsulation.Axiom, size.Axiom}, b.enabled)
+	return slices.ContainsFunc([]string{trust.Axiom, collections.Axiom, encapsulation.Axiom, size.Axiom}, b.jurisdiction.enforces)
 }
 
 // dedicatedAmong keeps the configured dedicated types only while their axiom is enforced.
 func (b projectBench) dedicatedAmong(configured []artifact.Identity) []artifact.Identity {
-	if !b.enabled(collections.Axiom) {
+	if !b.jurisdiction.enforces(collections.Axiom) {
 		return nil
 	}
 	return configured
@@ -291,7 +308,7 @@ func (b projectBench) judge(
 }
 
 func (b projectBench) exposures(project *artifact.Project, source *artifact.Artifact) []verdict.Violation {
-	if !b.enabled(trust.Axiom) {
+	if !b.jurisdiction.judges(trust.Axiom, source) {
 		return nil
 	}
 	var violations []verdict.Violation
@@ -302,7 +319,7 @@ func (b projectBench) exposures(project *artifact.Project, source *artifact.Arti
 }
 
 func (b projectBench) misplaced(project *artifact.Project, source *artifact.Artifact) []verdict.Violation {
-	if !b.enabled(collections.Axiom) {
+	if !b.jurisdiction.judges(collections.Axiom, source) {
 		return nil
 	}
 	var violations []verdict.Violation

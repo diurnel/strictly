@@ -36,6 +36,7 @@ Configured in `.strictly.yaml` under `axioms`:
 
 - `enabled` (bool, default: `true`)
 - `severity` (`error` | `warning` | `notice`, default: `error`, the `default_severity` of the frontmatter): how much a violation weighs in the verdict. An `error` rejects the audit, a `warning` rejects it only with `--fail-on=warning`, and a `notice` is reported and never rejects.
+- `tests` (bool, default: the top `tests` of `.strictly.yaml`, `false` when absent): whether the axiom judges `_test.go` files. An axiom that sets none follows the top `tests`; a value that is not a boolean is rejected.
 - `max_depth` (int, default: `1`): the deepest level a block may sit at. A value below `1` is rejected.
 
 ## 4. Refactoring Guide (For AI Agents & Developers)

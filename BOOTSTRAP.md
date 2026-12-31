@@ -64,8 +64,8 @@ Rule 5 (one dot per line) is covered by `demeter/train-wreck`.
 ### Configuration and Selection
 
 - `.strictly.yaml` lives at the Git repository root. Outside a Git repository, it is looked up in the target directory, or the target file's directory.
-- Without a configuration file, the built-in defaults apply. Configuration is written per axiom, under `axioms.<id>`: `enabled` (default `true`, and `false` for the opt-in axioms) and `severity` (see Severities below) for every axiom, plus `level` (`default` | `restrictive`) and `dedicated` (list of `<import path>.<TypeName>`) for first-class collections, `max_depth` (default `1`) for the train wreck and for one level of indentation, and the parameters of the opt-in axioms listed above.
-- `tests` (bool, default `false`), at the top of the file, makes the audit judge `_test.go` files too. They are left out by default. An external test package (`package cart_test`) is a package of its own: it may declare the same names as the package it tests.
+- Without a configuration file, the built-in defaults apply. Configuration is written per axiom, under `axioms.<id>`: `enabled` (default `true`, and `false` for the opt-in axioms), `severity` (see Severities below) and `tests` (see below) for every axiom, plus `level` (`default` | `restrictive`) and `dedicated` (list of `<import path>.<TypeName>`) for first-class collections, `max_depth` (default `1`) for the train wreck and for one level of indentation, and the parameters of the opt-in axioms listed above.
+- `tests` (bool, default `false`) at the top of the file is the default for every axiom: whether it judges `_test.go` files. `tests` under an axiom overrides it for that axiom; an axiom that sets none follows the top. A violation in a test file has the severity of its axiom, as in production code. Test files are read when at least one enforced axiom judges them, and left out otherwise. `--only` and `--axioms` choose which axioms are enforced and keep each axiom's `tests`. A value that is not a boolean, at the top or under an axiom, is an error. An external test package (`package cart_test`) is a package of its own: it may declare the same names as the package it tests.
 - Decoding is strict: an unknown key, axiom, parameter, level or severity, and a dedicated type that does not exist, are errors. Nothing is silently replaced by a default.
 - An explicit `--axioms` selection adds to the configured one and never takes an axiom away: it switches on an opt-in axiom and brings back one the configuration disables. A category (`calisthenics`) names every axiom under it, and `--axioms=all` names every axiom, the opt-in ones included. A selection that names no axiom is an error.
 - `--only=id1,id2` enforces the axioms it names and no other, whatever the configuration says, opt-in axioms included. It takes ids and categories, and cannot be combined with `--axioms`.
@@ -94,17 +94,17 @@ A file that cannot be read or parsed does not stop the audit. It becomes an Omis
 - An audit with omissions never reports `APPROVED`. With no violation that rejects it prints `INCOMPLETE` and exits `2`; with one it prints `REJECTED`, exits `1`, and still lists the omissions.
 - The count of inspected files excludes the omitted ones.
 - A generated file, one that carries the line `// Code generated ... DO NOT EDIT.` before its package clause, is not judged and is not counted: nobody in the project wrote it. The types it declares are still read to resolve the code that uses them.
-- A target with nothing to inspect (a path that holds no Go file, or only files the audit leaves out) is an error and exits `2`: an audit that judged nothing is never an approval.
-- The human format writes omissions to stderr. The agent format writes them to stdout as `<path>:1|error|audit/incomplete|not inspected: <cause>`: `error` because an incomplete audit is never an approval.
+- A target with nothing to inspect (a path that holds no Go file, or only files the audit leaves out) is an error and exits `2`: an audit that judged nothing is never an approval. When no axiom is enabled, once `.strictly.yaml` has been read and `--only` and `--axioms` applied, no file is read and there is no verdict: the human format writes `warning: no axiom is enabled: nothing can be judged` to stderr, the agent format the line below, and the exit code is `0`. An invalid configuration or an unknown axiom still exits `2`.
+- The human format writes omissions to stderr. The agent format writes them to stdout as `<path>:1|error|audit/incomplete|not inspected: <cause>`: `error` because an incomplete audit is never an approval. With no axiom enabled, the agent format writes only `<target>:1|warning|audit/unjudged|no axiom is enabled: nothing can be judged` to stdout, where `<target>` is the path as written on the command line, or `.` when none is given.
 - Like the Go tool, the audit does not walk `vendor`, `node_modules`, `bin`, `testdata`, nor directories whose name starts with a dot or an underscore. The directory given as the target is always walked.
 
 ### Exit Codes
 
 | Code | Meaning |
 |---|---|
-| `0` | Approved: everything was inspected and no violation reaches the `--fail-on` threshold (`error` by default) |
+| `0` | Approved: everything was inspected and no violation reaches the `--fail-on` threshold (`error` by default). Also when no axiom is enabled: no file is read, and the warning above is shown instead of a verdict |
 | `1` | Rejected: at least one violation reaches the threshold |
-| `2` | Bad usage, an audit that could not run (a target with nothing to inspect included), or an incomplete audit with no violation that reaches the threshold |
+| `2` | Bad usage, an audit that could not run (a target with nothing to inspect included, unless no axiom is enabled), or an incomplete audit with no violation that reaches the threshold |
 
 Flags of `check` may come before or after the path.
 
@@ -117,9 +117,9 @@ Flags of `check` may come before or after the path.
 - `--diff=new` follows file and directory moves that Git detects as renames. A file renamed and changed so much that it falls below Git's similarity threshold (50% by default) is not recognized, and its violations count as new.
 - When a file has more violations with the same axiom and the same guidance than before, nothing tells the new ones from the old ones, so every one of them is reported, old ones included. The guidance names the function or type, so this happens only within one declaration: a second `else` added to a function that already had one reports both. A target that did not exist at that commit has every violation new, except in the files Git recognizes as moved into it.
 - `--since=<commit>` counts the changes from where the current branch left that commit (a branch, a tag or a hash) instead of from the last commit, so that `--diff=new --since=origin/main` reports what a pull request brings. Alone, it implies `--diff`.
-- The same files are left out as in a full audit: tests (unless `tests: true`), generated files and the directories that are never walked.
-- When nothing changed, the audit approves with `0 artifacts` and exits `0`.
-- Outside a Git repository, or in one without a commit, it is an error and exits `2`.
+- The same files are left out as in a full audit: test files (unless at least one enforced axiom judges test files), generated files and the directories that are never walked. With no axiom enabled, `--diff`, `--diff=files` and `--diff=new` compare nothing: the warning above is shown and the exit code is `0`.
+- When nothing changed, the audit approves with `0 artifacts` and exits `0`; with no axiom enabled it shows the warning above instead of a verdict, also exiting `0`.
+- Outside a Git repository, or in one without a commit, it is an error and exits `2`; with no axiom enabled Git is not consulted, and the warning above is shown with exit code `0`.
 
 ### Known Gaps
 
@@ -137,6 +137,6 @@ Done:
 - `.strictly.yaml`, severities per axiom with `--fail-on`, incomplete audits and the exit codes above.
 - Strictly passes its own audit (`make dogfood`) and golangci-lint (`make lint`: complexity budget, dependency direction between packages, correctness, idiom and doc comments); a `pre-commit` hook runs both. The `check` workflow in `.github/workflows` runs `make check` on every push to `main` and on every pull request.
 
-All nine rules of Object Calisthenics are covered. Of the opt-in axioms, Strictly holds its own code only to `calisthenics/no-getters-setters`, `calisthenics/no-abbreviations`, `calisthenics/max-instance-variables` (with `max_fields: 5`, as an `error`), `calisthenics/small-entities` (with its default limits of 100 lines of code and 10 files, as an `error`) and `calisthenics/wrap-primitives` (as an `error`), which its `.strictly.yaml` enables.
+All nine rules of Object Calisthenics are covered. Strictly holds its own code to every axiom: its `.strictly.yaml` writes each of the nine with `enabled: true`, the four default axioms at their defaults, and the opt-in `calisthenics/no-getters-setters`, `calisthenics/no-abbreviations`, `calisthenics/max-instance-variables` (with `max_fields: 5`, as an `error`), `calisthenics/small-entities` (with its default limits of 100 lines of code and 10 files, as an `error`) and `calisthenics/wrap-primitives` (as an `error`). Its `.strictly.yaml` sets `tests: true` at the top and no `tests` under any axiom, so Strictly audits its test files with every axiom it enables, at the production severity.
 
-What is left, and the decisions still open, lives in the GitHub issues of `diurnel/strictly`. Issue #2 maps the work to hold Strictly to the rest of its opt-in axioms.
+What is left, and the decisions still open, lives in the GitHub issues of `diurnel/strictly`. Issue #2 records the decisions that brought Strictly to every axiom, its test files included.

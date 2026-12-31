@@ -71,7 +71,7 @@ strictly check --diff=new
 
 Only errors stop the commit; add `--fail-on=warning` for warnings to stop it too. On a code base with no violations yet, `--diff` is stricter: it judges each changed file whole, old violations included.
 
-**In CI on pull requests.** A pull request that brings a new violation fails, whatever the code base already had. Exit `0` approves, `1` rejects, `2` means bad usage, nothing to inspect, or files it could not inspect:
+**In CI on pull requests.** A pull request that brings a new violation fails, whatever the code base already had. Exit `0` approves, `1` rejects, `2` means bad usage, nothing to inspect, or files it could not inspect; with no axiom enabled it exits `0` with a warning instead of a verdict:
 
 ```yaml
 - uses: actions/checkout@v4
@@ -148,9 +148,9 @@ Each axiom has a severity, `error` unless your configuration says otherwise:
 
 | Exit code | Meaning |
 |---|---|
-| `0` | Approved: everything was inspected and no violation rejects |
+| `0` | Approved: everything was inspected and no violation rejects. Also when no axiom is enabled: no file is read, and a warning replaces the verdict |
 | `1` | Rejected: at least one error, or one warning with `--fail-on=warning` |
-| `2` | Bad usage, nothing to inspect, or files that could not be inspected |
+| `2` | Bad usage, nothing to inspect, or files that could not be inspected. With no axiom enabled, nothing is inspected and the exit code is `0` |
 
 ## Axioms
 
@@ -185,14 +185,15 @@ strictly check --only=demeter/train-wreck              # enforce this axiom and 
 
 ## Configuration
 
-Strictly reads `.strictly.yaml` at the root of the Git repository. Without the file, the defaults apply. An unknown key is an error. Every axiom takes `enabled` and `severity` (`error`, `warning` or `notice`) besides its own parameters.
+Strictly reads `.strictly.yaml` at the root of the Git repository. Without the file, the defaults apply. An unknown key is an error. Every axiom takes `enabled`, `severity` (`error`, `warning` or `notice`) and `tests` besides its own parameters. `tests` at the top of the file is the default for every axiom; under an axiom, it decides for that axiom alone. With no axiom enabled, `strictly check` reads no file and prints a warning instead of a verdict.
 
 ```yaml
-tests: false   # true also audits _test.go files
+tests: true    # every axiom also judges _test.go files, unless it sets tests itself
 
 axioms:
   demeter/train-wreck:
     max_depth: 1
+    tests: false              # this axiom does not judge _test.go files
   calisthenics/one-level-indentation:
     max_depth: 1
   calisthenics/no-else:

@@ -52,9 +52,10 @@ Usage:
   strictly axioms
 
 Exit codes:
-  0  approved: everything was inspected and no violation reaches --fail-on
+  0  approved: everything was inspected and no violation reaches --fail-on;
+     or no axiom is enabled: no file is read, a warning replaces the verdict
   1  rejected: at least one violation reaches --fail-on
-  2  error: bad usage, nothing to inspect, or files that could not be inspected and no violation reaching --fail-on`
+  2  error: bad usage, nothing to inspect (with an axiom enabled), or files that could not be inspected and no violation reaching --fail-on`
 
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
@@ -241,12 +242,32 @@ func runCheck(arguments []string, stdout, stderr io.Writer) int {
 	started := time.Now()
 	judgment, err := audit.Conduct(asked.scope)
 	if err != nil {
-		fmt.Fprintf(stderr, "audit error: %v\n", err)
-		return exitError
+		return failed(err, asked, stdout, stderr)
 	}
 
 	render(judgment, asked.format, time.Since(started), stdout, stderr)
 	return exitCodeOf(judgment)
+}
+
+// failed reports an audit that issued no Verdict. One under which no axiom is enforced is no
+// error: it is written as a warning that nothing was judged, with neither approval nor rejection.
+func failed(err error, asked request, stdout, stderr io.Writer) int {
+	if errors.Is(err, audit.ErrNothingEnforced) {
+		asked.unjudged(stdout, stderr)
+		return exitApproved
+	}
+	fmt.Fprintf(stderr, "audit error: %v\n", err)
+	return exitError
+}
+
+// unjudged warns, in the format asked, that no axiom is enforced: in the agent format a line on
+// stdout about the target as written on the command line, in the human format a line on stderr.
+func (r request) unjudged(stdout, stderr io.Writer) {
+	if r.format == formatAgent {
+		fmt.Fprintf(stdout, "%s:1|%s|%s|%v\n", r.scope.TargetPath, verdict.Warning, unjudgedAxiom, audit.ErrNothingEnforced)
+		return
+	}
+	fmt.Fprintf(stderr, "warning: %v\n", audit.ErrNothingEnforced)
 }
 
 // exitCodeOf never approves an audit that left files out, even when nothing was found.
@@ -293,6 +314,10 @@ func render(judgment verdict.Verdict, format string, elapsed time.Duration, stdo
 // incompleteAxiom labels, in the agent format, a file that could not be inspected.
 // It is not an axiom: it tells the agent that the audit did not judge that file.
 const incompleteAxiom = "audit/incomplete"
+
+// unjudgedAxiom labels, in the agent format, an audit under which no axiom is enforced.
+// It is not an axiom: it tells the agent that nothing was judged.
+const unjudgedAxiom = "audit/unjudged"
 
 // renderForAgent prints the ultra-compact output: ~15 tokens per line to preserve LLM context window.
 // A file that could not be inspected keeps the approval away, so it is written as an error.

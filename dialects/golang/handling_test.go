@@ -41,20 +41,21 @@ func handlingsOf(t *testing.T, behavior, body string) []string {
 	if err != nil {
 		t.Fatalf("unexpected parse error: %v", err)
 	}
-	handlings := findBehavior(t, art, behavior).Traffic.Handlings
+	handlings := handlingsIn(findBehavior(t, art, behavior))
 	rendered := make([]string, 0, len(handlings))
 	for _, h := range handlings {
-		rendered = append(rendered, fmt.Sprintf("%s %s.%s", h.Kind, rootOf(h.Subject), strings.Join(h.Subject.Path, ".")))
+		rendered = append(rendered, fmt.Sprintf("%s %s.%s", h.Kind, rootOf(h.Subject), strings.Join(stepsOf(h.Subject), ".")))
 	}
 	return rendered
 }
 
 // rootOf renders where an Access starts: a type, or the function whose result it is.
 func rootOf(access artifact.Access) string {
-	if access.Root.Shape == artifact.ShapeResult {
-		return access.Root.Name + "()"
+	root := access.Root
+	if root.Shape == artifact.ShapeResult {
+		return root.Name + "()"
 	}
-	return access.Root.Name
+	return root.Name
 }
 
 func TestInspect_RecordsHandlingsOfFields(t *testing.T) {
@@ -280,11 +281,17 @@ func TestInspect_RecordsHandlingsOfFields(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := handlingsOf(t, "F", tt.body)
-			if strings.Join(got, "; ") != strings.Join(tt.want, "; ") {
-				t.Errorf("got  %v\nwant %v", got, tt.want)
-			}
+			assertHandlings(t, tt.body, tt.want)
 		})
+	}
+}
+
+// assertHandlings checks that the handlings of F in body render as want.
+func assertHandlings(t *testing.T, body string, want []string) {
+	t.Helper()
+	got := handlingsOf(t, "F", body)
+	if strings.Join(got, "; ") != strings.Join(want, "; ") {
+		t.Errorf("got  %v\nwant %v", got, want)
 	}
 }
 
@@ -328,18 +335,18 @@ type Cart struct {
 		t.Errorf("got package name %q, want shop", art.PackageName)
 	}
 	wantImports := []artifact.Import{{Path: "sync"}, {Alias: "billing", Path: "example.com/shop/money"}}
-	if fmt.Sprint(art.Contents.Imports) != fmt.Sprint(wantImports) {
-		t.Errorf("got imports %v, want %v", art.Contents.Imports, wantImports)
+	if imports := slices.Collect(art.AllImports()); fmt.Sprint(imports) != fmt.Sprint(wantImports) {
+		t.Errorf("got imports %v, want %v", imports, wantImports)
 	}
 
 	types := map[string]artifact.TypeSpec{}
-	for _, spec := range art.Contents.Types {
+	for spec := range art.AllTypes() {
 		types[spec.Name] = spec
 	}
-	if got := types["Items"]; got.Definition.Underlying.Shape != artifact.ShapeCollection || got.Definition.IsAlias {
+	if got := types["Items"]; underlyingOf(got.Definition).Shape != artifact.ShapeCollection || isAlias(got.Definition) {
 		t.Errorf("Items: got %+v, want a defined type over a collection", got)
 	}
-	if got := types["Lookup"]; got.Definition.Underlying.Shape != artifact.ShapeCollection || !got.Definition.IsAlias {
+	if got := types["Lookup"]; underlyingOf(got.Definition).Shape != artifact.ShapeCollection || !isAlias(got.Definition) {
 		t.Errorf("Lookup: got %+v, want an alias of a collection", got)
 	}
 	if got := findBehavior(t, art, "Push").OwnerType(); got != "Stack" {
@@ -367,16 +374,21 @@ type Cart struct {
 		{"a", artifact.Named("", "int"), false},
 		{"b", artifact.Named("", "int"), false},
 	}
-	fields := types["Cart"].Definition.Fields
+	fields := slices.Collect(types["Cart"].AllFields())
 	if len(fields) != len(want) {
 		t.Fatalf("got %d fields, want %d: %+v", len(fields), len(want), fields)
 	}
 	for i, w := range want {
-		got := fields[i]
-		if got.Name != w.name || got.Type != w.ref || got.Kind.IsEmbedded() != w.embedded {
-			t.Errorf("field %d: got (%s, %+v, embedded=%v), want (%s, %+v, embedded=%v)",
-				i, got.Name, got.Type, got.Kind.IsEmbedded(), w.name, w.ref, w.embedded)
-		}
+		assertField(t, i, fields[i], w.name, w.ref, w.embedded)
+	}
+}
+
+// assertField checks the name, the type and the embedding of the field at position.
+func assertField(t *testing.T, position int, got artifact.FieldSpec, name string, ref artifact.Reference, embedded bool) {
+	t.Helper()
+	if got.Name != name || got.Type != ref || got.Kind.IsEmbedded() != embedded {
+		t.Errorf("field %d: got (%s, %+v, embedded=%v), want (%s, %+v, embedded=%v)",
+			position, got.Name, got.Type, got.Kind.IsEmbedded(), name, ref, embedded)
 	}
 }
 
@@ -389,13 +401,14 @@ func exchangesOf(t *testing.T, behavior, body string) (intakes, handovers []stri
 		t.Fatalf("unexpected parse error: %v", err)
 	}
 	seen := findBehavior(t, art, behavior)
-	for _, intake := range seen.Traffic.Intakes {
+	traffic := seen.Traffic
+	for _, intake := range intakesIn(traffic.Intakes) {
 		intakes = append(intakes, fmt.Sprintf("%s #%d%s", intake.Kind, intake.Position, convertedTo(intake.Via)))
 	}
-	for _, h := range seen.Traffic.Handovers {
+	for _, h := range handoversIn(seen) {
 		handovers = append(handovers, fmt.Sprintf("%s.%s%s => %s.%s @%d",
-			rootOf(h.Subject), strings.Join(h.Subject.Path, "."), convertedTo(h.Subject.Via),
-			rootOf(h.Through), strings.Join(h.Through.Path, "."), h.Position))
+			rootOf(h.Subject), strings.Join(stepsOf(h.Subject), "."), convertedTo(h.Subject.Via),
+			rootOf(h.Through), strings.Join(stepsOf(h.Through), "."), h.Position))
 	}
 	return intakes, handovers
 }
@@ -478,11 +491,17 @@ func TestInspect_RecordsWhatIsDoneToParameters(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, _ := exchangesOf(t, "F", tt.body)
-			if fmt.Sprint(got) != fmt.Sprint(tt.want) {
-				t.Errorf("got  %v\nwant %v", got, tt.want)
-			}
+			assertIntakes(t, tt.body, tt.want)
 		})
+	}
+}
+
+// assertIntakes checks that what F in body does to its own parameters renders as want.
+func assertIntakes(t *testing.T, body string, want []string) {
+	t.Helper()
+	got, _ := exchangesOf(t, "F", body)
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Errorf("got  %v\nwant %v", got, want)
 	}
 }
 
@@ -555,11 +574,17 @@ func TestInspect_RecordsFieldsHandedOver(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, got := exchangesOf(t, "F", tt.body)
-			if fmt.Sprint(got) != fmt.Sprint(tt.want) {
-				t.Errorf("got  %v\nwant %v", got, tt.want)
-			}
+			assertHandedOver(t, tt.body, tt.want)
 		})
+	}
+}
+
+// assertHandedOver checks that the fields F in body hands over render as want.
+func assertHandedOver(t *testing.T, body string, want []string) {
+	t.Helper()
+	_, got := exchangesOf(t, "F", body)
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Errorf("got  %v\nwant %v", got, want)
 	}
 }
 
@@ -580,17 +605,24 @@ func F(carts []Cart, handlers map[string]func([]Cart) Cart, kind string, s *Shel
 		artifact.InferredFrom(artifact.CollectionOf(cart)),
 		{},
 	}
-	handlings := findBehavior(t, art, "F").Traffic.Handlings
+	handlings := handlingsIn(findBehavior(t, art, "F"))
 	if len(handlings) != len(want)+1 {
 		t.Fatalf("got %d handlings, want %d: %+v", len(handlings), len(want)+1, handlings)
 	}
 	for i, handling := range handlings[:len(want)] {
-		if root := handling.Subject.Root; root.Shape != artifact.ShapeResult || root.Name != "First" || root.Arguments != want[i] {
-			t.Errorf("handling %d: got root %+v, want First() with %+v", i, root, want[i])
-		}
+		assertFirstWith(t, i, handling, want[i])
 	}
 	if root := handlings[len(want)].Subject.Root; root != cart {
 		t.Errorf("an index on a variable is not a generic function, but an element of function type: got root %+v, want %+v", root, cart)
+	}
+}
+
+// assertFirstWith checks that the handling at position handles the result of First with the type
+// arguments want.
+func assertFirstWith(t *testing.T, position int, handling artifact.Handling, want artifact.Arguments) {
+	t.Helper()
+	if root := handling.Subject.Root; root.Shape != artifact.ShapeResult || root.Name != "First" || root.Arguments != want {
+		t.Errorf("handling %d: got root %+v, want First() with %+v", position, root, want)
 	}
 }
 
@@ -607,14 +639,20 @@ func F(loaders map[string]func() *Cart, s *Shop, r *Repo) {
 		t.Fatalf("unexpected parse error: %v", err)
 	}
 	want := []string{"Cart.items", "Cart.items", "Shop.load().items", "makeLoader().().items"}
-	handlings := findBehavior(t, art, "F").Traffic.Handlings
+	handlings := handlingsIn(findBehavior(t, art, "F"))
 	if len(handlings) != len(want) {
 		t.Fatalf("got %d handlings, want %d: %+v", len(handlings), len(want), handlings)
 	}
 	for i, handling := range handlings {
-		if got := rootOf(handling.Subject) + "." + strings.Join(handling.Subject.Path, "."); got != want[i] {
-			t.Errorf("handling %d: got %s, want %s", i, got, want[i])
-		}
+		assertSubject(t, i, handling, want[i])
+	}
+}
+
+// assertSubject checks that the subject of the handling at position renders as want.
+func assertSubject(t *testing.T, position int, handling artifact.Handling, want string) {
+	t.Helper()
+	if got := rootOf(handling.Subject) + "." + strings.Join(stepsOf(handling.Subject), "."); got != want {
+		t.Errorf("handling %d: got %s, want %s", position, got, want)
 	}
 }
 
@@ -693,31 +731,31 @@ func touch() {
 			"Copy": ".", "Later": ".", "Pairs": ".",
 		}
 		for name, yielded := range want {
-			access := findBehavior(t, art, name).Traffic.Yields
-			if got := access.Root.Name + "." + strings.Join(access.Path, "."); got != yielded {
-				t.Errorf("%s: got %q, want %q", name, got, yielded)
-			}
+			assertYields(t, art, name, yielded)
 		}
 	})
 
 	t.Run("a parameter passed on is a forward, a field passed on is a handover", func(t *testing.T) {
 		relay := findBehavior(t, art, "relay")
-		forwards := make([]string, 0, len(relay.Traffic.Forwards))
-		for _, f := range relay.Traffic.Forwards {
-			forwards = append(forwards, fmt.Sprintf("#%d => %s.%s @%d", f.Position, rootOf(f.Through), strings.Join(f.Through.Path, "."), f.To))
+		traffic := relay.Traffic
+		passed := forwardsIn(traffic.Forwards)
+		forwards := make([]string, 0, len(passed))
+		for _, f := range passed {
+			forwards = append(forwards, fmt.Sprintf("#%d => %s.%s @%d", f.Position, rootOf(f.Through), strings.Join(stepsOf(f.Through), "."), f.To))
 		}
 		want := "[#1 => order(). @0 #1 => Cart.Take() @1 #1 => Store(). @0]"
 		if fmt.Sprint(forwards) != want {
 			t.Errorf("got  %v\nwant %s", forwards, want)
 		}
-		if len(relay.Traffic.Handovers) != 1 || relay.Traffic.Handovers[0].Subject.Path[0] != "items" {
-			t.Errorf("got handovers %+v, want only Cart.items", relay.Traffic.Handovers)
+		if handovers := handoversIn(relay); len(handovers) != 1 || handovers[0].Subject.Path[0] != "items" {
+			t.Errorf("got handovers %+v, want only Cart.items", handovers)
 		}
 	})
 
 	t.Run("package variables are declared with their types", func(t *testing.T) {
-		declared := make([]string, 0, len(art.Contents.Variables))
-		for _, v := range art.Contents.Variables {
+		variables := slices.Collect(art.AllVariables())
+		declared := make([]string, 0, len(variables))
+		for _, v := range variables {
 			declared = append(declared, fmt.Sprintf("%s:%s:%s", v.Name, v.Type.Shape, v.Type.Name))
 		}
 		want := "[registry:COLLECTION:Item shared:NAMED:Cart loaded:RESULT:Load limit:NAMED:int hooks:COLLECTION: rows:COLLECTION: raw:OPAQUE:]"
@@ -727,10 +765,11 @@ func touch() {
 	})
 
 	t.Run("a handled name stands for the package variable, declared here, elsewhere or imported", func(t *testing.T) {
-		handlings := findBehavior(t, art, "touch").Traffic.Handlings
+		handlings := handlingsIn(findBehavior(t, art, "touch"))
 		handled := make([]string, 0, len(handlings))
 		for _, h := range handlings {
-			handled = append(handled, fmt.Sprintf("%s %s %s.%s", h.Kind, h.Subject.Root.Shape, h.Subject.Root.Qualifier, h.Subject.Root.Name))
+			root := h.Subject.Root
+			handled = append(handled, fmt.Sprintf("%s %s %s.%s", h.Kind, root.Shape, root.Qualifier, root.Name))
 		}
 		want := "[ITERATION VARIABLE .registry MUTATION VARIABLE .elsewhere MUTATION VARIABLE depot.Shelf]"
 		if fmt.Sprint(handled) != want {
@@ -739,23 +778,45 @@ func touch() {
 	})
 
 	t.Run("an interface declares its methods and iterators say what they deliver", func(t *testing.T) {
-		var stock artifact.TypeSpec
-		for _, spec := range art.Contents.Types {
-			if spec.Name == "Stock" {
-				stock = spec
-			}
-		}
-		methods := make([]string, 0, len(stock.Definition.Methods))
-		for _, m := range stock.Definition.Methods {
+		declared := slices.Collect(lastType(art, "Stock").AllMethods())
+		methods := make([]string, 0, len(declared))
+		for _, m := range declared {
 			methods = append(methods, fmt.Sprintf("%s:%s:%s", m.Name, m.Result.Shape, m.Result.Name))
 		}
 		if want := "[Cart:NAMED:Cart Each:SEQUENCE:Item Close::]"; fmt.Sprint(methods) != want {
 			t.Errorf("got  %v\nwant %s", methods, want)
 		}
-		if got := findBehavior(t, art, "Pairs").Signature.Result; got != artifact.PairsOf(artifact.Named("", "Item")) {
+		if got := resultOf(findBehavior(t, art, "Pairs").Signature); got != artifact.PairsOf(artifact.Named("", "Item")) {
 			t.Errorf("got %+v, want pairs of Item", got)
 		}
 	})
+}
+
+// assertYields checks that the behavior name of art yields what renders as yielded.
+func assertYields(t *testing.T, art *artifact.Artifact, name, yielded string) {
+	t.Helper()
+	access := yieldsOf(findBehavior(t, art, name).Traffic)
+	root := access.Root
+	if got := root.Name + "." + strings.Join(stepsOf(access), "."); got != yielded {
+		t.Errorf("%s: got %q, want %q", name, got, yielded)
+	}
+}
+
+// lastType returns the last type of art with the name, or the zero TypeSpec when none has it.
+func lastType(art *artifact.Artifact, name string) artifact.TypeSpec {
+	var found artifact.TypeSpec
+	for spec := range art.AllTypes() {
+		found = pick(found, spec, name)
+	}
+	return found
+}
+
+// pick returns spec when it has the name, and found otherwise.
+func pick(found, spec artifact.TypeSpec, name string) artifact.TypeSpec {
+	if spec.Name == name {
+		return spec
+	}
+	return found
 }
 
 func TestInspect_RecordsWhatTheToolkitDoesToEachArgument(t *testing.T) {
@@ -836,17 +897,24 @@ type Shelf struct {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			art, err := golang.Inspect("shelf.go", []byte(source+tt.body))
-			if err != nil {
-				t.Fatalf("unexpected parse error: %v", err)
-			}
-			var got []string
-			for _, h := range findBehavior(t, art, "F").Traffic.Handlings {
-				got = append(got, fmt.Sprintf("%s %s.%s", h.Kind, rootOf(h.Subject), strings.Join(h.Subject.Path, ".")))
-			}
-			if !slices.Equal(got, tt.want) {
-				t.Errorf("handlings\n got: %q\nwant: %q", got, tt.want)
-			}
+			assertToolkit(t, source+tt.body, tt.want)
 		})
+	}
+}
+
+// assertToolkit checks that the handlings of F in source render as want.
+func assertToolkit(t *testing.T, source string, want []string) {
+	t.Helper()
+	art, err := golang.Inspect("shelf.go", []byte(source))
+	if err != nil {
+		t.Fatalf("unexpected parse error: %v", err)
+	}
+	handlings := handlingsIn(findBehavior(t, art, "F"))
+	got := make([]string, 0, len(handlings))
+	for _, h := range handlings {
+		got = append(got, fmt.Sprintf("%s %s.%s", h.Kind, rootOf(h.Subject), strings.Join(stepsOf(h.Subject), ".")))
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("handlings\n got: %q\nwant: %q", got, want)
 	}
 }

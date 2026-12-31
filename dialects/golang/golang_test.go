@@ -1,6 +1,7 @@
 package golang_test
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/diurnel/strictly/dialects/golang"
@@ -30,11 +31,12 @@ func (q *QueryBuilder) Execute() []string {
 		t.Fatalf("unexpected parse error: %v", err)
 	}
 
-	if len(art.Contents.Types) != 1 {
-		t.Fatalf("got %d types, want 1", len(art.Contents.Types))
+	types := typesIn(art)
+	if len(types) != 1 {
+		t.Fatalf("got %d types, want 1", len(types))
 	}
-	if art.Contents.Types[0].Name != "QueryBuilder" {
-		t.Errorf("got type name %q, want QueryBuilder", art.Contents.Types[0].Name)
+	if types[0].Name != "QueryBuilder" {
+		t.Errorf("got type name %q, want QueryBuilder", types[0].Name)
 	}
 
 	owned := art.FieldsOwnedBy("QueryBuilder")
@@ -81,33 +83,35 @@ func Checkout(customer *Customer) {
 	}
 
 	pay := findBehavior(t, art, "Pay")
-	if pay.OwnerType() != "Customer" || pay.Signature.Receiver.Alias != "c" {
-		t.Errorf("got owner (%s, %s), want (Customer, c)", pay.OwnerType(), pay.Signature.Receiver.Alias)
+	if pay.OwnerType() != "Customer" || receiverOf(pay.Signature).Alias != "c" {
+		t.Errorf("got owner (%s, %s), want (Customer, c)", pay.OwnerType(), receiverOf(pay.Signature).Alias)
 	}
-	if len(pay.Body.Chains) != 1 {
-		t.Fatalf("got %d chains in Pay, want 1", len(pay.Body.Chains))
+	paid := chainsIn(pay)
+	if len(paid) != 1 {
+		t.Fatalf("got %d chains in Pay, want 1", len(paid))
 	}
-	if pay.Body.Chains[0].Initiator != "c" || len(pay.Body.Chains[0].Steps) != 2 {
-		t.Errorf("unexpected chain in Pay: %+v", pay.Body.Chains[0])
+	if paid[0].Initiator != "c" || len(paid[0].Steps) != 2 {
+		t.Errorf("unexpected chain in Pay: %+v", paid[0])
 	}
 
 	checkout := findBehavior(t, art, "Checkout")
-	if len(checkout.Body.Chains) != 3 {
-		t.Fatalf("got %d chains in Checkout, want 3", len(checkout.Body.Chains))
+	chains := chainsIn(checkout)
+	if len(chains) != 3 {
+		t.Fatalf("got %d chains in Checkout, want 3", len(chains))
 	}
 
 	// 1. fmt.Println -> package call
-	if !checkout.Body.Chains[0].IsPackageCall || checkout.Body.Chains[0].Initiator != "fmt" {
-		t.Errorf("expected fmt.Println to be marked as package call, got %+v", checkout.Body.Chains[0])
+	if !chains[0].IsPackageCall || chains[0].Initiator != "fmt" {
+		t.Errorf("expected fmt.Println to be marked as package call, got %+v", chains[0])
 	}
 
 	// 2. http.DefaultClient.Get -> package call
-	if !checkout.Body.Chains[1].IsPackageCall || checkout.Body.Chains[1].Initiator != "http" {
-		t.Errorf("expected http.DefaultClient.Get to be marked as package call, got %+v", checkout.Body.Chains[1])
+	if !chains[1].IsPackageCall || chains[1].Initiator != "http" {
+		t.Errorf("expected http.DefaultClient.Get to be marked as package call, got %+v", chains[1])
 	}
 
 	// 3. customer.GetWallet().TakeMoney() -> object collaboration chain (2 steps)
-	trainWreck := checkout.Body.Chains[2]
+	trainWreck := chains[2]
 	if trainWreck.IsPackageCall {
 		t.Errorf("did not expect customer chain to be marked as package call")
 	}
@@ -139,16 +143,18 @@ func Process(items []int) int {
 	}
 
 	fn := findBehavior(t, art, "Process")
-	if len(fn.Body.Blocks) != 1 || fn.Body.Blocks[0].Kind != artifact.BlockLoop {
-		t.Fatalf("expected 1 top-level LOOP block, got %+v", fn.Body.Blocks)
+	blocks := blocksIn(fn)
+	if len(blocks) != 1 || blocks[0].Kind != artifact.BlockLoop {
+		t.Fatalf("expected 1 top-level LOOP block, got %+v", blocks)
 	}
 
-	loopBlock := fn.Body.Blocks[0]
-	if len(loopBlock.Children) != 1 || loopBlock.Children[0].Kind != artifact.BlockIf {
-		t.Fatalf("expected 1 nested IF block inside loop, got %+v", loopBlock.Children)
+	loopBlock := blocks[0]
+	children := childrenOf(loopBlock)
+	if len(children) != 1 || children[0].Kind != artifact.BlockIf {
+		t.Fatalf("expected 1 nested IF block inside loop, got %+v", children)
 	}
 
-	ifBlock := loopBlock.Children[0]
+	ifBlock := children[0]
 	if elseBranch, found := ifBlock.Else(); !found || elseBranch.At.Line == 0 {
 		t.Errorf("expected an else branch with a valid line, got %+v", ifBlock)
 	}
@@ -156,13 +162,12 @@ func Process(items []int) int {
 
 func findBehavior(t *testing.T, art *artifact.Artifact, name string) artifact.Behavior {
 	t.Helper()
-	for _, b := range art.Contents.Behaviors {
-		if b.Name == name {
-			return b
-		}
+	behaviors := slices.Collect(art.AllBehaviors())
+	at := slices.IndexFunc(behaviors, func(b artifact.Behavior) bool { return b.Name == name })
+	if at < 0 {
+		t.Fatalf("behavior %q not found in artifact", name)
 	}
-	t.Fatalf("behavior %q not found in artifact", name)
-	return artifact.Behavior{}
+	return behaviors[at]
 }
 
 func TestInspect_RecordsTheParametersAsWritten(t *testing.T) {
@@ -189,7 +194,7 @@ func G(*int, (*string)) {}
 			{Name: "d", Primitive: "", Pointers: 0},
 		}
 		assertWritten(t, findBehavior(t, art, "F"), want)
-		if variadic := findBehavior(t, art, "F").Signature.Inputs[4]; variadic.Type.Shape != artifact.ShapeOpaque {
+		if variadic := inputsOf(findBehavior(t, art, "F"))[4]; variadic.Type.Shape != artifact.ShapeOpaque {
 			t.Errorf("variadic parameter: got shape %q, want %q", variadic.Type.Shape, artifact.ShapeOpaque)
 		}
 
@@ -203,14 +208,21 @@ func G(*int, (*string)) {}
 // assertWritten compares the name, the primitive and the pointers of each parameter of a behavior.
 func assertWritten(t *testing.T, behavior artifact.Behavior, want []artifact.Input) {
 	t.Helper()
-	inputs := behavior.Signature.Inputs
+	inputs := inputsOf(behavior)
 	if len(inputs) != len(want) {
 		t.Fatalf("%s: got %d parameters, want %d", behavior.Name, len(inputs), len(want))
 	}
 	for i, input := range inputs {
-		if input.Name != want[i].Name || input.Primitive != want[i].Primitive || input.Pointers != want[i].Pointers {
-			t.Errorf("%s parameter %d: got name %q, primitive %q, %d pointers; want name %q, primitive %q, %d pointers",
-				behavior.Name, i, input.Name, input.Primitive, input.Pointers, want[i].Name, want[i].Primitive, want[i].Pointers)
-		}
+		assertInput(t, behavior.Name, i, input, want[i])
+	}
+}
+
+// assertInput compares the name, the primitive and the pointers of the parameter at position of
+// a behavior.
+func assertInput(t *testing.T, behavior string, position int, input, want artifact.Input) {
+	t.Helper()
+	if input.Name != want.Name || input.Primitive != want.Primitive || input.Pointers != want.Pointers {
+		t.Errorf("%s parameter %d: got name %q, primitive %q, %d pointers; want name %q, primitive %q, %d pointers",
+			behavior, position, input.Name, input.Primitive, input.Pointers, want.Name, want.Primitive, want.Pointers)
 	}
 }
